@@ -163,6 +163,9 @@ func (m model) managerLine(mgr manager.Manager, selected bool, w int) string {
 	if mgr.Kind == "project" {
 		text += " (project)"
 	}
+	if mgr.Note != "" {
+		text += " [" + mgr.Note + "]"
+	}
 	pkgs, known := m.updatesCache[mgr.Name]
 	n := len(pkgs)
 	var suffix string
@@ -382,7 +385,9 @@ func (m model) confirmCommand() string {
 		}
 	case confirmUpgradeAll:
 		if mgr, ok := m.currentManager(); ok {
-			return commandLine(mgr.Cmd(true, mgr.UpgradeAll))
+			if argv := mgr.UpgradeAllArgv(m.updatesCache[mgr.Name]); len(argv) > 0 {
+				return commandLine(mgr.Cmd(true, argv))
+			}
 		}
 	case confirmUpgradeEverything:
 		var first string

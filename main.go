@@ -92,11 +92,6 @@ func main() {
 	if !info.IsDir() {
 		fail(fmt.Errorf("%s is not a directory", abs))
 	}
-	// Project managers run inside the inspected repository.
-	if err := os.Chdir(abs); err != nil {
-		fail(err)
-	}
-
 	managers := manager.Detect(abs)
 	if len(cfg.Managers.Disabled) > 0 {
 		managers = slices.DeleteFunc(managers, func(m manager.Manager) bool {
@@ -105,20 +100,28 @@ func main() {
 	}
 	// Project managers can execute repo-controlled code (Gemfile, .yarnrc,
 	// .cargo/config.toml, composer plugins), so gate them behind trust.
-	if manager.HasProject(managers) {
-		switch {
-		case *noProject:
+	// Each directory a project manager runs in needs trust; it may be a parent
+	// of the inspected one.
+	var untrusted []string
+	for _, m := range managers {
+		if m.Kind == "project" && !manager.IsTrusted(m.Dir) && !slices.Contains(untrusted, m.Dir) {
+			untrusted = append(untrusted, m.Dir)
+		}
+	}
+	switch {
+	case *noProject:
+		managers = manager.SystemOnly(managers)
+	case len(untrusted) > 0:
+		fmt.Printf("Project files found in:\n  %s\nListing dependencies may run code from there.\nTrust? [y/N] ", strings.Join(untrusted, "\n  "))
+		var ans string
+		_, _ = fmt.Scanln(&ans)
+		if ans != "y" && ans != "Y" {
 			managers = manager.SystemOnly(managers)
-		case !manager.IsTrusted(abs):
-			fmt.Printf("%s contains project files. Listing dependencies may run code from this repo.\nTrust this directory? [y/N] ", abs)
-			var ans string
-			_, _ = fmt.Scanln(&ans)
-			if ans == "y" || ans == "Y" {
-				if err := manager.Trust(abs); err != nil {
-					fmt.Fprintln(os.Stderr, "lazymanager: could not save trust:", err)
-				}
-			} else {
-				managers = manager.SystemOnly(managers)
+			break
+		}
+		for _, d := range untrusted {
+			if err := manager.Trust(d); err != nil {
+				fmt.Fprintln(os.Stderr, "lazymanager: could not save trust:", err)
 			}
 		}
 	}

@@ -265,6 +265,14 @@ func (m *model) finishRun(err error) tea.Cmd {
 				break
 			}
 		}
+		for _, l := range m.runLines {
+			if strings.Contains(l, "externally-managed-environment") {
+				m.status += " — system Python is externally managed (PEP 668)"
+				m.runLines = append(m.runLines, "", "Create a virtualenv in the project and restart lazymanager:", "  python3 -m venv .venv")
+				m.renderRun()
+				break
+			}
+		}
 		m.statusErr = true
 	} else {
 		m.status = m.runLabel + ": done"

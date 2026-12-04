@@ -177,7 +177,9 @@ var Table = []Manager{
 		UpgradeAll: []string{"pnpm", "update"},
 		Info:       []string{"pnpm", "view"},
 		Detect:     []string{"pnpm-lock.yaml"},
-		Outdated:   nil, // pnpm outdated output format not verified
+
+		Outdated:     []string{"pnpm", "outdated", "--format", "json"},
+		ParseUpdates: parsePnpmOutdated,
 	},
 	{
 		Name:       "yarn",
@@ -190,6 +192,9 @@ var Table = []Manager{
 		UpgradeAll: []string{"yarn", "upgrade"},
 		Info:       []string{"yarn", "info"},
 		Detect:     []string{"yarn.lock"},
+
+		Outdated:     []string{"yarn", "outdated", "--json"},
+		ParseUpdates: parseYarnOutdated,
 	},
 	{
 		Name:       "bun",
@@ -201,6 +206,9 @@ var Table = []Manager{
 		Upgrade:    []string{"bun", "update"},
 		UpgradeAll: []string{"bun", "update"},
 		Detect:     []string{"bun.lockb", "bun.lock"},
+
+		Outdated:     []string{"bun", "outdated"},
+		ParseUpdates: parseBunOutdated,
 	},
 	{
 		Name:       "cargo",
@@ -214,6 +222,9 @@ var Table = []Manager{
 		UpgradeAll: []string{"cargo", "update"},
 		Info:       []string{"cargo", "info"},
 		Detect:     []string{"Cargo.toml"},
+
+		Outdated:     []string{"cargo", "outdated", "--format", "json", "--root-deps-only"}, // needs the cargo-outdated plugin
+		ParseUpdates: parseCargoOutdated,
 	},
 	{
 		Name:        "uv",
@@ -245,18 +256,19 @@ var Table = []Manager{
 		OutdatedCol: 2,
 	},
 	{
-		Name:        "pip",
-		Kind:        "project",
-		Bin:         "pip",
-		List:        []string{"pip", "list", "--format=freeze"},
-		Search:      []string{"pip", "index", "versions"},
-		Install:     []string{"pip", "install"},
-		Remove:      []string{"pip", "uninstall", "-y"},
-		Upgrade:     []string{"pip", "install", "--upgrade"},
-		Info:        []string{"pip", "show"},
-		Detect:      []string{"requirements.txt"},
-		Outdated:    []string{"pip", "list", "--outdated", "--format=columns"},
-		OutdatedCol: 2,
+		Name:            "pip",
+		Kind:            "project",
+		Bin:             "python3", // argv[0] is replaced by withPython
+		List:            []string{"python3", "-m", "pip", "list", "--format=freeze"},
+		Search:          []string{"python3", "-m", "pip", "index", "versions"},
+		Install:         []string{"python3", "-m", "pip", "install"},
+		Remove:          []string{"python3", "-m", "pip", "uninstall", "-y"},
+		Upgrade:         []string{"python3", "-m", "pip", "install", "--upgrade"},
+		UpgradeOutdated: true,
+		Info:            []string{"python3", "-m", "pip", "show"},
+		Detect:          []string{"requirements.txt", "pyproject.toml", "setup.py"},
+		Outdated:        []string{"python3", "-m", "pip", "list", "--outdated", "--format=columns"},
+		OutdatedCol:     2,
 	},
 	{
 		Name:       "bundle",
@@ -269,6 +281,9 @@ var Table = []Manager{
 		UpgradeAll: []string{"bundle", "update"},
 		Info:       []string{"bundle", "info"},
 		Detect:     []string{"Gemfile"},
+
+		Outdated:     []string{"bundle", "outdated", "--parseable"},
+		ParseUpdates: parseBundleOutdated,
 	},
 	{
 		Name:       "composer",
@@ -282,5 +297,8 @@ var Table = []Manager{
 		UpgradeAll: []string{"composer", "update"},
 		Info:       []string{"composer", "show"},
 		Detect:     []string{"composer.json"},
+
+		Outdated:     []string{"composer", "outdated", "--direct", "--format=json"},
+		ParseUpdates: parseComposerOutdated,
 	},
 }

@@ -1,6 +1,7 @@
 package manager
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,21 +17,29 @@ import (
 // Manager describes one package manager. Every supported manager is a value in
 // Table; behaviour comes from the fields, not from a per-manager type.
 type Manager struct {
-	Name        string   // "dnf", "npm", ...
-	Kind        string   // "system" or "project"
-	Bin         string   // executable looked up with exec.LookPath
-	Sudo        bool     // prefix mutating commands with "sudo"
-	List        []string // lists installed pkgs; output parsed by ParseList
-	Search      []string // query is appended as last arg; nil = unsupported
-	Install     []string // pkg names appended
+	Name        string
+	Kind        string
+	Bin         string
+	Sudo        bool 
+	List        []string 
+	Search      []string
+	Install     []string
 	Remove      []string
-	Upgrade     []string // pkg names appended
+	Upgrade     []string
 	UpgradeAll  []string
-	Info        []string // pkg name appended
-	Detect      []string // project kind only: any of these files in cwd => applies
-	Outdated    []string // lists available updates; nil = unsupported
-	OutdatedCol int      // field index holding the NEW version; 0 means 1
-	OutdatedOK  []int    // Outdated exit codes meaning "nothing to update" (e.g. pacman -Qu: 1)
+	Info        []string
+	Detect      []string
+	Outdated    []string
+	OutdatedCol int
+	OutdatedOK  []int
+
+	// ParseUpdates reads Outdated's stdout; nil = ParseOutdated with OutdatedCol.
+	ParseUpdates func(string) ([]Package, error)
+	// UpgradeOutdated: no native upgrade-all; Upgrade gets the outdated names.
+	UpgradeOutdated bool
+
+	Dir  string // project kind: directory the commands run in
+	Note string // shown next to the name, e.g. "system python"
 }
 
 type Package struct {
@@ -46,31 +55,105 @@ var jsLockfiles = []string{"pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock
 
 // Detect returns available system managers followed by applicable project
 // managers. A project manager applies when one of its Detect files exists in
-// cwd and its binary is on PATH.
+// cwd or a parent of it (see searchDirs) and its binary is available. Dir is
+// the nearest such directory.
 func Detect(cwd string) []Manager {
 	var found []Manager
-	otherJS := false
-	for _, name := range jsLockfiles {
-		if fileExists(filepath.Join(cwd, name)) {
-			otherJS = true
-			break
-		}
+	dirs := searchDirs(cwd)
+	// Chain-wide: in workspaces the lockfile sits above the member's manifest.
+	inChain := func(names []string) bool {
+		return slices.ContainsFunc(dirs, func(d string) bool { return anyFileExists(d, names) })
 	}
 	for _, m := range Table {
-		if _, err := lookPath(m.Bin); err != nil {
-			continue
-		}
 		if m.Kind == "project" {
-			if m.Name == "npm" && otherJS {
+			if m.Name == "npm" && inChain(jsLockfiles) {
 				continue
 			}
-			if !anyFileExists(cwd, m.Detect) {
+			if m.Name == "pip" && inChain([]string{"uv.lock", "poetry.lock"}) {
 				continue
 			}
+			i := slices.IndexFunc(dirs, func(d string) bool { return anyFileExists(d, m.Detect) })
+			if i < 0 {
+				continue
+			}
+			m.Dir = dirs[i]
+			if rel, err := filepath.Rel(cwd, m.Dir); err == nil && rel != "." {
+				m.Note = rel
+			}
+		}
+		if m.Name == "pip" {
+			var ok bool
+			if m, ok = withPython(m); !ok {
+				continue
+			}
+		} else if _, err := lookPath(m.Bin); err != nil {
+			continue
 		}
 		found = append(found, m)
 	}
 	return found
+}
+
+// searchDirs lists cwd and its parents up to the git repository root or $HOME.
+// Outside both, only cwd is searched, so a stray manifest in /tmp or / is
+// never picked up.
+func searchDirs(cwd string) []string {
+	home, _ := os.UserHomeDir()
+	var dirs []string
+	for d := filepath.Clean(cwd); ; d = filepath.Dir(d) {
+		dirs = append(dirs, d)
+		if d == home || fileExists(filepath.Join(d, ".git")) {
+			return dirs
+		}
+		if filepath.Dir(d) == d {
+			return dirs[:1]
+		}
+	}
+}
+
+// withPython points pip's commands at the project's .venv when there is one,
+// otherwise at the system python3 or python. "-m pip" works where no "pip"
+// executable exists.
+func withPython(m Manager) (Manager, bool) {
+	py := filepath.Join(m.Dir, ".venv", "bin", "python")
+	if !fileExists(py) {
+		py = ""
+		for _, name := range []string{"python3", "python"} {
+			if _, err := lookPath(name); err == nil {
+				py = name
+				break
+			}
+		}
+		if py == "" {
+			return m, false
+		}
+		m.Note = strings.TrimPrefix(m.Note+", system python", ", ")
+	}
+	m.Bin = py
+	// Clone: the slices are shared with Table.
+	for _, argv := range []*[]string{&m.List, &m.Search, &m.Install, &m.Remove, &m.Upgrade, &m.Info, &m.Outdated} {
+		*argv = slices.Clone(*argv)
+		(*argv)[0] = py
+	}
+	return m, true
+}
+
+// UpgradeAllArgv is the command that upgrades everything, given the pending
+// updates. nil = nothing to run.
+func (m Manager) UpgradeAllArgv(outdated []Package) []string {
+	if !m.UpgradeOutdated {
+		return m.UpgradeAll
+	}
+	if len(outdated) == 0 {
+		return nil
+	}
+	argv := slices.Clone(m.Upgrade)
+	for _, p := range outdated {
+		if !strings.HasPrefix(p.Name, "-") { // names come from command output
+			argv = append(argv, p.Name)
+		}
+	}
+	return argv
 }
 
 func anyFileExists(dir string, names []string) bool {
@@ -109,7 +192,9 @@ func (m Manager) Cmd(mutate bool, action []string, args ...string) *exec.Cmd {
 	if mutate && NeedsSudo(m) {
 		argv = append([]string{"sudo", "-n"}, argv...)
 	}
-	return exec.Command(argv[0], argv[1:]...)
+	c := exec.Command(argv[0], argv[1:]...)
+	c.Dir = m.Dir
+	return c
 }
 
 // HaveSudo reports whether a sudo executable is on PATH.
@@ -157,18 +242,32 @@ func (m Manager) Updates() ([]Package, error) {
 	if len(m.Outdated) == 0 {
 		return nil, fmt.Errorf("%s does not support updates", m.Name)
 	}
-	out, err := Run(m.Cmd(false, m.Outdated))
-	if ee, ok := err.(*exec.ExitError); ok && slices.Contains(m.OutdatedOK, ee.ExitCode()) && strings.TrimSpace(out) == "" {
-		return nil, nil
-	}
-	if err != nil {
-		// Some commands (notably "npm outdated") exit non-zero when updates
-		// exist. Keep parsing whenever there is usable output.
-		if _, ok := err.(*exec.ExitError); !ok || strings.TrimSpace(out) == "" {
-			return nil, fmt.Errorf("%w\n%s", err, out)
+	// stdout only: warnings on stderr would break the JSON parsers.
+	raw, err := m.Cmd(false, m.Outdated).Output()
+	out := Sanitize(string(raw))
+	var stderr string
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		stderr = Sanitize(string(ee.Stderr))
+		if slices.Contains(m.OutdatedOK, ee.ExitCode()) && strings.TrimSpace(out) == "" {
+			return nil, nil
 		}
+	} else if err != nil {
+		return nil, err
 	}
-	pkgs := ParseOutdated(out, m.OutdatedCol)
+	parse := m.ParseUpdates
+	if parse == nil {
+		parse = func(s string) ([]Package, error) { return ParseOutdated(s, m.OutdatedCol), nil }
+	}
+	pkgs, perr := parse(out)
+	// Some commands (notably "npm outdated") exit non-zero when updates exist,
+	// so a failure is only real when nothing could be parsed.
+	if err != nil && (perr != nil || len(pkgs) == 0) {
+		return nil, fmt.Errorf("%w\n%s%s", err, stderr, out)
+	}
+	if perr != nil {
+		return nil, perr
+	}
 	sort.Slice(pkgs, func(i, j int) bool { return pkgs[i].Name < pkgs[j].Name })
 	return pkgs, nil
 }
