@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// Entry is one command execution.
 type Entry struct {
 	Time     time.Time
 	Manager  string
@@ -52,7 +51,6 @@ func Append(e Entry) error {
 	return err
 }
 
-// Line renders e as one log line.
 func (e Entry) Line() string {
 	t := e.Time
 	if t.IsZero() {

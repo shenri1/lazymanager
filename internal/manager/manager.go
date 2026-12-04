@@ -170,7 +170,6 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
-// NeedsSudo reports whether mutating commands of m must be prefixed with sudo.
 func NeedsSudo(m Manager) bool {
 	return m.Sudo && os.Geteuid() != 0
 }
@@ -197,7 +196,6 @@ func (m Manager) Cmd(mutate bool, action []string, args ...string) *exec.Cmd {
 	return c
 }
 
-// HaveSudo reports whether a sudo executable is on PATH.
 func HaveSudo() bool {
 	_, err := lookPath("sudo")
 	return err == nil
@@ -209,8 +207,8 @@ func SudoCached() bool {
 	return exec.Command("sudo", "-n", "true").Run() == nil
 }
 
-// SudoAuth validates password with `sudo -S -v -p ""`, writing password+"\n"
-// to stdin. Returns a clear error on wrong password (use stderr text).
+// SudoAuth validates password and caches the sudo credentials. The password goes
+// through stdin, never argv. The error carries sudo's own message.
 func SudoAuth(password string) error {
 	c := exec.Command("sudo", "-S", "-v", "-p", "")
 	c.Stdin = strings.NewReader(password + "\n")
@@ -226,7 +224,6 @@ func SudoAuth(password string) error {
 	return nil
 }
 
-// Installed lists the manager's installed packages, sorted by name.
 func (m Manager) Installed() ([]Package, error) {
 	out, err := Run(m.Cmd(false, m.List))
 	if err != nil {
@@ -237,7 +234,6 @@ func (m Manager) Installed() ([]Package, error) {
 	return pkgs, nil
 }
 
-// Updates lists the package manager's available updates, sorted by name.
 func (m Manager) Updates() ([]Package, error) {
 	if len(m.Outdated) == 0 {
 		return nil, fmt.Errorf("%s does not support updates", m.Name)

@@ -34,12 +34,10 @@ func readTrusted() []string {
 	return dirs
 }
 
-// IsTrusted reports whether dir was previously marked trusted.
 func IsTrusted(dir string) bool {
 	return slices.Contains(readTrusted(), trustKey(dir))
 }
 
-// Trust records dir as trusted so project managers may run there.
 func Trust(dir string) error {
 	f := trustFile()
 	if f == "" {
@@ -57,12 +55,10 @@ func Trust(dir string) error {
 	return os.WriteFile(f, b, 0o600)
 }
 
-// SystemOnly drops project managers.
 func SystemOnly(ms []Manager) []Manager {
 	return slices.DeleteFunc(slices.Clone(ms), func(m Manager) bool { return m.Kind == "project" })
 }
 
-// HasProject reports whether any manager is a project manager.
 func HasProject(ms []Manager) bool {
 	return slices.ContainsFunc(ms, func(m Manager) bool { return m.Kind == "project" })
 }

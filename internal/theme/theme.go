@@ -52,7 +52,6 @@ func Builtins() []string {
 	return append([]string(nil), builtinNames...)
 }
 
-// Default returns the built-in ayu-dark theme.
 func Default() Theme {
 	t, _, err := loadBuiltin("ayu-dark")
 	if err != nil {

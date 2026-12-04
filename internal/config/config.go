@@ -18,7 +18,6 @@ const (
 	DefaultManyUpdates    = 30
 )
 
-// Config is the whole user configuration. Missing values keep their defaults.
 type Config struct {
 	Theme      ThemeConfig        `toml:"theme"`
 	GUI        GUIConfig          `toml:"gui"`
@@ -123,7 +122,6 @@ var defaultBindings = map[string]KeyList{
 	"info":               {"enter"},
 }
 
-// Default returns the built-in configuration.
 func Default() Config {
 	keys := make(map[string]KeyList, len(defaultBindings))
 	for name, list := range defaultBindings {
@@ -145,7 +143,6 @@ func Default() Config {
 	}
 }
 
-// Actions lists the configurable action names.
 func Actions() []string {
 	return slices.Clone(actionOrder)
 }
