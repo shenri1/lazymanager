@@ -75,7 +75,9 @@ All upgrade operations require confirmation.
 
 After any command that modifies the system, packages and updates are automatically reloaded.
 
-The following managers support update listing: `apt`, `dnf`, `pacman`, `brew`, `flatpak`, `go`, `npm`, `pip`, `uv`, and `poetry`.
+The following managers support update listing: `apt`, `dnf`, `pacman`, `brew`, `flatpak`, `go`, `npm`, `pnpm`, `yarn` (Yarn 1 only), `bun`, `cargo` (needs `cargo install cargo-outdated`), `uv`, `poetry`, `pip`, `bundle`, and `composer`.
+
+pip has no native "upgrade all": `U` upgrades the packages listed in the Updates panel.
 
 Other managers remain available for all their supported operations but display a message indicating that update listing is unsupported.
 
@@ -83,9 +85,11 @@ Other managers remain available for all their supported operations but display a
 
 **System:** `apt`, `dnf`, `pacman`, `zypper`, `apk`, `xbps`, `pkg` (FreeBSD), `brew`, `flatpak`.
 
-**Project:** `go` (`go.mod`), `npm` (`package.json`), `pnpm` (`pnpm-lock.yaml`), `yarn` (`yarn.lock`), `bun` (`bun.lockb` / `bun.lock`), `cargo` (`Cargo.toml`), `uv` (`uv.lock`), `poetry` (`poetry.lock`), `pip` (`requirements.txt`), `bundle` (`Gemfile`), `composer` (`composer.json`).
+**Project:** `go` (`go.mod`), `npm` (`package.json`), `pnpm` (`pnpm-lock.yaml`), `yarn` (`yarn.lock`), `bun` (`bun.lockb` / `bun.lock`), `cargo` (`Cargo.toml`), `uv` (`uv.lock`), `poetry` (`poetry.lock`), `pip` (`requirements.txt` / `pyproject.toml` / `setup.py`, without `uv.lock` or `poetry.lock`), `bundle` (`Gemfile`), `composer` (`composer.json`).
 
-Only package managers whose binaries are available in `PATH` are detected. Project-level managers also require their corresponding detection files to be present in the inspected directory.
+Only package managers whose binaries are available in `PATH` are detected. Project-level managers also require their corresponding detection files in the inspected directory or one of its parents, up to the git repository root or `$HOME`. Their commands run in the directory where the file was found.
+
+pip uses the project's `.venv` when present; otherwise the system `python3` (or `python`).
 
 When a `pnpm`, `yarn`, or `bun` lockfile is detected, `npm` is not offered.
 

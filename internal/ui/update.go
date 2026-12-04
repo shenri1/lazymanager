@@ -471,7 +471,12 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case actUpgradeAll:
 		mgr, ok := m.currentManager()
-		if !ok || len(mgr.UpgradeAll) == 0 {
+		if ok && mgr.UpgradeOutdated && len(m.updatesCache[mgr.Name]) == 0 {
+			m.status = "no pending updates to upgrade"
+			m.statusErr = false
+			return m, nil
+		}
+		if !ok || len(mgr.UpgradeAllArgv(m.updatesCache[mgr.Name])) == 0 {
 			m.status = "upgrade all is not supported"
 			m.statusErr = true
 			return m, nil
@@ -573,7 +578,11 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 		label := "upgrade " + m.confirmAt
 		return m, m.startMutation(label, []step{{mgr: mgr, cmd: mgr.Cmd(true, mgr.Upgrade, m.confirmAt)}})
 	case confirmUpgradeAll:
-		return m, m.startMutation("upgrade all", []step{{mgr: mgr, cmd: mgr.Cmd(true, mgr.UpgradeAll)}})
+		argv := mgr.UpgradeAllArgv(m.updatesCache[mgr.Name])
+		if len(argv) == 0 {
+			return m, nil
+		}
+		return m, m.startMutation("upgrade all", []step{{mgr: mgr, cmd: mgr.Cmd(true, argv)}})
 	}
 	return m, nil
 }
