@@ -20,8 +20,8 @@ type Manager struct {
 	Name        string
 	Kind        string
 	Bin         string
-	Sudo        bool 
-	List        []string 
+	Sudo        bool
+	List        []string
 	Search      []string
 	Install     []string
 	Remove      []string
