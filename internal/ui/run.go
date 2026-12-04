@@ -115,9 +115,8 @@ func (m *model) clearPending() {
 }
 
 // beginRun starts the steps and wires their merged output into a channel that
-// waitRun feeds back into the Update loop. A single step behaves exactly like
-// the old one-command path; multiple steps run one after another and keep
-// going when one fails.
+// waitRun feeds back into the Update loop. Steps run one after another and a
+// failed step does not stop the next ones.
 func (m *model) beginRun(label string, steps []step) tea.Cmd {
 	m.clearPending()
 	m.running = true
@@ -181,8 +180,6 @@ func (m *model) beginRun(label string, steps []step) tea.Cmd {
 	return tea.Batch(m.ensureSpin(), waitRun(ch))
 }
 
-// streamStep runs one command, merging its output into ch, and returns its
-// exit status.
 func streamStep(c *exec.Cmd, ch chan<- runMsg) error {
 	pipe, err := c.StdoutPipe()
 	if err != nil {
@@ -385,7 +382,6 @@ func sudoErrText(err error) (text string, retry bool) {
 	return firstLine(strings.TrimPrefix(err.Error(), "sudo: ")), false
 }
 
-// openSudo shows the password modal for the pending mutation.
 func (m *model) openSudo() tea.Cmd {
 	m.sudoOpen = true
 	m.sudoChecking = false

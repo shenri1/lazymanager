@@ -168,7 +168,6 @@ type Options struct {
 	NoColor  bool
 }
 
-// New builds the TUI model for cwd and the detected managers.
 func New(cwd string, managers []manager.Manager, opts ...Options) model {
 	var o Options
 	if len(opts) > 0 {
@@ -258,8 +257,6 @@ func (m model) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// ---- commands --------------------------------------------------------------
-
 func listCmd(mgr manager.Manager, seq int) tea.Cmd {
 	return func() tea.Msg {
 		pkgs, err := mgr.Installed()
@@ -274,7 +271,6 @@ func updatesCmd(mgr manager.Manager, seq int) tea.Cmd {
 	}
 }
 
-// nextUpdSeq returns a fresh request id for name's update listing.
 func (m *model) nextUpdSeq(name string) int {
 	if m.updSeq == nil {
 		m.updSeq = make(map[string]int)
@@ -307,10 +303,6 @@ func searchCmd(mgr manager.Manager, query string) tea.Cmd {
 	}
 }
 
-// ---- filtering / helpers ---------------------------------------------------
-
-// filterPackages returns packages whose name contains query, ignoring case.
-// An empty query (after trimming) returns the input unchanged.
 func filterPackages(pkgs []manager.Package, query string) []manager.Package {
 	q := strings.ToLower(strings.TrimSpace(query))
 	if q == "" {
@@ -473,8 +465,6 @@ func (m *model) startUpdates(force bool) tea.Cmd {
 	return tea.Batch(m.ensureSpin(), updatesCmd(mgr, m.nextUpdSeq(mgr.Name)))
 }
 
-// managerChanged resets the package list and loads packages and updates for
-// the new manager.
 func (m *model) managerChanged() tea.Cmd {
 	m.infoPkg = ""
 	m.loadInfo = false
@@ -558,7 +548,6 @@ func firstLine(s string) string {
 	return "error"
 }
 
-// failureReport lists why each skipped manager's update check failed.
 func failureReport(skipped []string, failed map[string]string) string {
 	lines := make([]string, 0, len(skipped))
 	for _, name := range skipped {

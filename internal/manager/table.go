@@ -61,7 +61,7 @@ var Table = []Manager{
 		Upgrade:    []string{"zypper", "update", "-y"},
 		UpgradeAll: []string{"zypper", "update", "-y"},
 		Info:       []string{"rpm", "-qi"},
-		Outdated:   nil, // zypper's upgradable output is too messy to parse
+		Outdated:   nil, // zypper's upgrade output is too messy to parse
 	},
 	{
 		Name:       "apk",
@@ -75,7 +75,7 @@ var Table = []Manager{
 		Upgrade:    []string{"apk", "add", "-u"},
 		UpgradeAll: []string{"apk", "upgrade"},
 		Info:       []string{"apk", "info"},
-		Outdated:   nil, // apk's upgrade output format is too messy
+		Outdated:   nil, // apk's upgrade output is too messy to parse
 	},
 	{
 		Name:       "xbps",
@@ -89,7 +89,7 @@ var Table = []Manager{
 		Upgrade:    []string{"xbps-install", "-yu"},
 		UpgradeAll: []string{"xbps-install", "-yu"},
 		Info:       []string{"xbps-query", "-R"},
-		Outdated:   nil, // xbps's upgrade output format is too messy
+		Outdated:   nil, // xbps's upgrade output is too messy to parse
 	},
 	{
 		Name:       "pkg",
@@ -103,7 +103,7 @@ var Table = []Manager{
 		Upgrade:    []string{"pkg", "upgrade", "-y"},
 		UpgradeAll: []string{"pkg", "upgrade", "-y"},
 		Info:       []string{"pkg", "info"},
-		Outdated:   nil, // pkg's upgrade output format is too messy
+		Outdated:   nil, // pkg's upgrade output is too messy to parse
 	},
 	{
 		Name:       "brew",

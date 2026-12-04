@@ -11,8 +11,6 @@ import (
 	"github.com/shenri1/lazymanager/internal/manager"
 )
 
-// ---- layout ----------------------------------------------------------------
-
 type layout struct {
 	leftW, rightW    int
 	mgrH, pkgH, updH int
@@ -67,8 +65,6 @@ func (m *model) resize() {
 	m.input.Width = clamp(m.width-42, 6, 40)
 	m.sudoInput.Width = clamp(m.width-18, 10, 42)
 }
-
-// ---- view ------------------------------------------------------------------
 
 func (m model) View() string {
 	if m.width <= 0 || m.height <= 0 {
@@ -272,7 +268,6 @@ func (m model) updateLines(w, visible int) []string {
 	return lines
 }
 
-// allGoodLines renders a small "all good" picture, centered.
 func (m model) allGoodLines(w, visible int) []string {
 	art := []string{fit(m.styles.icons.check, w), fit("up to date", w)}
 	top := 0
@@ -372,7 +367,6 @@ func (m model) statusBar() string {
 	return m.styles.status.Render(fit(hints, m.width))
 }
 
-// confirmCommand renders the exact command that will run if the user confirms.
 func (m model) confirmCommand() string {
 	switch m.confirm {
 	case confirmRemove:
@@ -438,7 +432,6 @@ func (m model) helpView() string {
 	return m.styles.panelDim.Padding(0, 1).Render(strings.Join(lines, "\n"))
 }
 
-// logBodyLen is the number of body lines (header plus entries) in the log.
 func (m model) logBodyLen() int {
 	if len(m.cmdLog) == 0 {
 		return 3 // header + blank + "no commands"
@@ -458,8 +451,6 @@ func (m model) logPageSize() int {
 	return maxInt(1, m.logVisible()-1)
 }
 
-// logView renders the session command history: time, exit code, duration and
-// the exact command line.
 func (m model) logView() string {
 	w := minInt(110, m.width-4)
 	if w < 10 {
@@ -500,8 +491,6 @@ func (m model) logView() string {
 	}
 	return m.styles.panelDim.Padding(0, 1).Render(strings.Join(lines, "\n"))
 }
-
-// ---- rendering helpers -----------------------------------------------------
 
 func (m model) renderPanel(title string, body []string, w, h int, focused, loading bool, spin string, tstyle lipgloss.Style) string {
 	innerW := w - 2
