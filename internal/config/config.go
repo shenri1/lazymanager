@@ -23,6 +23,7 @@ type Config struct {
 	GUI        GUIConfig          `toml:"gui"`
 	Keybinding map[string]KeyList `toml:"keybinding"`
 	Managers   ManagersConfig     `toml:"managers"`
+	Security   SecurityConfig     `toml:"security"`
 }
 
 type ThemeConfig struct {
@@ -39,6 +40,11 @@ type GUIConfig struct {
 type ManagersConfig struct {
 	Disabled             []string `toml:"disabled"`
 	ManyUpdatesThreshold int      `toml:"many_updates_threshold"`
+}
+
+type SecurityConfig struct {
+	Enabled           bool `toml:"enabled"`
+	MinReleaseAgeDays int  `toml:"min_release_age_days"`
 }
 
 // KeyList is one key or a list of keys. Values in config.toml may be either a
@@ -142,6 +148,9 @@ func Default() Config {
 			Disabled:             []string{},
 			ManyUpdatesThreshold: DefaultManyUpdates,
 		},
+		Security: SecurityConfig{
+			Enabled: true,
+		},
 	}
 }
 
@@ -235,6 +244,11 @@ func (c *Config) normalize() []string {
 	if c.Managers.ManyUpdatesThreshold <= 0 {
 		warnings = append(warnings, fmt.Sprintf("config: many_updates_threshold must be positive; using %d", DefaultManyUpdates))
 		c.Managers.ManyUpdatesThreshold = DefaultManyUpdates
+	}
+
+	if c.Security.MinReleaseAgeDays < 0 {
+		warnings = append(warnings, "config: security.min_release_age_days must not be negative; using 0")
+		c.Security.MinReleaseAgeDays = 0
 	}
 
 	disabled := make([]string, 0, len(c.Managers.Disabled))
@@ -387,4 +401,12 @@ info = "enter"
 disabled = []
 # Pending updates at which the yellow warning starts.
 many_updates_threshold = 30
+
+[security]
+# Check installed packages and lockfile dependencies against OSV.dev.
+# Package names and versions are sent to the service; disable to stay offline.
+enabled = true
+# Mark updates published less than N days ago with a ⏳ and sort them last.
+# 0 disables the marker.
+min_release_age_days = 0
 `

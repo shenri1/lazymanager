@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/shenri1/lazymanager/internal/config"
 	"github.com/shenri1/lazymanager/internal/history"
 	"github.com/shenri1/lazymanager/internal/manager"
+	"github.com/shenri1/lazymanager/internal/security"
 	"github.com/shenri1/lazymanager/internal/theme"
 )
 
@@ -72,6 +75,11 @@ type model struct {
 	// Managers whose last update listing failed; distinct from "still pending".
 	updatesFailed map[string]string // manager -> first line of the error
 
+	// OSV results per manager, recently published updates, and scan requests.
+	secReports map[string]security.Report
+	secRecent  map[string]map[string]string // manager -> update name -> version
+	secSeq     map[string]int
+
 	// Request ids: only the latest response of each request is applied.
 	pkgSeq  int
 	depsSeq int
@@ -128,6 +136,7 @@ type model struct {
 	prompt         promptKind
 	confirm        confirmKind
 	confirmAt      string
+	confirmVersion string // safe version chosen from an advisory
 	confirmDeps    []string
 	confirmTargets []manager.Manager
 	confirmSkipped []string // managers left out of A because their update listing failed
@@ -160,6 +169,14 @@ type updatesMsg struct {
 	manager string
 	seq     int // request id (per manager); stale responses are dropped
 	pkgs    []manager.Package
+	err     error
+}
+
+type securityMsg struct {
+	manager string
+	seq     int
+	report  security.Report
+	recent  map[string]string
 	err     error
 }
 
@@ -232,6 +249,9 @@ func New(cwd string, managers []manager.Manager, opts ...Options) model {
 		updatesCache: make(map[string][]manager.Package),
 		updateWarned: make(map[string]bool),
 		installed:    make(map[string]map[string]bool),
+		secReports:   make(map[string]security.Report),
+		secRecent:    make(map[string]map[string]string),
+		secSeq:       make(map[string]int),
 		search:       newSearchState(),
 	}
 	if len(o.Warnings) > 0 {
@@ -279,6 +299,12 @@ func (m model) Init() tea.Cmd {
 		}
 		cmds = append(cmds, updatesCmd(mgr, 0))
 	}
+	// Security checks run in the background for every ecosystem manager.
+	for _, mgr := range m.managers {
+		if _, ok := security.EcosystemFor(mgr.Name); ok {
+			cmds = append(cmds, m.securityScan(mgr, nil))
+		}
+	}
 	return tea.Batch(cmds...)
 }
 
@@ -294,6 +320,51 @@ func updatesCmd(mgr manager.Manager, seq int) tea.Cmd {
 		pkgs, err := mgr.Updates()
 		return updatesMsg{manager: mgr.Name, seq: seq, pkgs: pkgs, err: err}
 	}
+}
+
+// securityScanCmd checks installed packages, lockfile dependencies and (when
+// configured) the release age of pending updates without blocking the UI.
+func securityScanCmd(mgr manager.Manager, updates []manager.Package, minAge, seq int) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+
+		direct, listErr := mgr.Installed()
+		pkgs := make([]security.Package, 0, len(direct))
+		for _, p := range direct {
+			if p.Version != "" {
+				pkgs = append(pkgs, security.Package{Name: p.Name, Version: p.Version})
+			}
+		}
+		deps := security.Dependencies(mgr.Name, mgr.Dir, pkgs)
+		if listErr != nil && len(deps) == 0 {
+			return securityMsg{manager: mgr.Name, seq: seq, err: listErr}
+		}
+
+		report, err := security.Check(ctx, mgr.Name, deps)
+		var recent map[string]string
+		if err == nil && minAge > 0 {
+			ups := make([]security.Package, 0, len(updates))
+			for _, p := range updates {
+				ups = append(ups, security.Package{Name: p.Name, Version: p.Version})
+			}
+			recent, _ = security.RecentVersions(ctx, mgr.Name, ups, minAge)
+		}
+		return securityMsg{manager: mgr.Name, seq: seq, report: report, recent: recent, err: err}
+	}
+}
+
+// securityScan starts a background check for a manager and returns its request
+// id command. A disabled security check returns nil.
+func (m model) securityScan(mgr manager.Manager, updates []manager.Package) tea.Cmd {
+	if !m.cfg.Security.Enabled {
+		return nil
+	}
+	if _, ok := security.EcosystemFor(mgr.Name); !ok {
+		return nil
+	}
+	m.secSeq[mgr.Name]++
+	return securityScanCmd(mgr, updates, m.cfg.Security.MinReleaseAgeDays, m.secSeq[mgr.Name])
 }
 
 func missingDepsCmd(mgr manager.Manager, seq int) tea.Cmd {
@@ -347,6 +418,65 @@ func filterPackages(pkgs []manager.Package, query string) []manager.Package {
 		}
 	}
 	return out
+}
+
+// updateRank orders the Updates panel: malicious, high/critical,
+// medium/low/unknown, ordinary updates, then too-new releases.
+func (m model) updateRank(managerName string, p manager.Package) int {
+	if advisory, ok := m.secReports[managerName].Worst(p.Name); ok {
+		return advisory.Rank()
+	}
+	if m.secRecent[managerName][p.Name] == p.Version {
+		return 4
+	}
+	return 3
+}
+
+func (m model) sortUpdates(managerName string, pkgs []manager.Package) []manager.Package {
+	out := append([]manager.Package(nil), pkgs...)
+	sort.SliceStable(out, func(i, j int) bool {
+		ri, rj := m.updateRank(managerName, out[i]), m.updateRank(managerName, out[j])
+		if ri != rj {
+			return ri < rj
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
+}
+
+func (m model) hasUpdate(managerName, name string) bool {
+	if mgr, ok := m.currentManager(); ok && mgr.Name == managerName {
+		for _, u := range m.updates {
+			if u.Name == name {
+				return true
+			}
+		}
+	}
+	for _, u := range m.updatesCache[managerName] {
+		if u.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func securitySummary(managerName string, malicious, vulnerable int) string {
+	var parts []string
+	if malicious > 0 {
+		word := "packages"
+		if malicious == 1 {
+			word = "package"
+		}
+		parts = append(parts, fmt.Sprintf("%d malicious %s", malicious, word))
+	}
+	if vulnerable > 0 {
+		word := "packages"
+		if vulnerable == 1 {
+			word = "package"
+		}
+		parts = append(parts, fmt.Sprintf("%d vulnerable %s", vulnerable, word))
+	}
+	return managerName + ": " + strings.Join(parts, " and ") + " — see Updates"
 }
 
 // upgradeTargets selects the system managers that A should upgrade. A manager
@@ -411,13 +541,43 @@ func (m model) currentUpdate() (manager.Package, bool) {
 }
 
 func (m *model) applyFilter() {
-	m.filtered = filterPackages(m.packages, m.filter)
+	base := m.packages
+	if mgr, ok := m.currentManager(); ok {
+		if extra := m.extraSecurityPackages(mgr.Name); len(extra) > 0 {
+			base = append(append([]manager.Package(nil), m.packages...), extra...)
+			sort.SliceStable(base, func(i, j int) bool { return base[i].Name < base[j].Name })
+		}
+	}
+	m.filtered = filterPackages(base, m.filter)
 	if m.pCursor >= len(m.filtered) {
 		m.pCursor = len(m.filtered) - 1
 	}
 	if m.pCursor < 0 {
 		m.pCursor = 0
 	}
+}
+
+// extraSecurityPackages returns affected lockfile dependencies that the
+// manager's direct listing does not include, so they are selectable in
+// Packages and their Details can show the dependency path.
+func (m model) extraSecurityPackages(managerName string) []manager.Package {
+	if len(m.secReports[managerName].Findings) == 0 {
+		return nil
+	}
+	installed := make(map[string]bool, len(m.packages))
+	for _, p := range m.packages {
+		installed[p.Name] = true
+	}
+	seen := make(map[string]bool)
+	var out []manager.Package
+	for _, f := range m.secReports[managerName].Findings {
+		if installed[f.Package] || seen[f.Package] {
+			continue
+		}
+		seen[f.Package] = true
+		out = append(out, manager.Package{Name: f.Package, Version: f.Version})
+	}
+	return out
 }
 
 func (m *model) setDetails(title, text string) {
@@ -512,7 +672,11 @@ func (m *model) managerChanged() tea.Cmd {
 	}
 	pkgs := m.startPackages(false)
 	updates := m.startUpdates(false)
-	return tea.Batch(pkgs, updates)
+	var sec tea.Cmd
+	if mgr, ok := m.currentManager(); ok {
+		sec = m.securityScan(mgr, m.updates)
+	}
+	return tea.Batch(pkgs, updates, sec)
 }
 
 // packageChanged loads information for the newly selected package. While a

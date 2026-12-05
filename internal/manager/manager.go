@@ -231,6 +231,31 @@ func (m Manager) Cmd(mutate bool, action []string, args ...string) *exec.Cmd {
 		}
 	}
 	argv := append(append([]string{}, action...), args...)
+	return m.command(mutate, argv)
+}
+
+// InstallVersionCmd pins an install to a specific version. The version comes
+// from an advisory and is validated before use; ok is false when the manager
+// cannot install a package at a chosen version.
+func (m Manager) InstallVersionCmd(name, version string) (*exec.Cmd, bool) {
+	if len(m.Install) == 0 || !ValidPackageName(name) || !ValidPackageName(version) {
+		return nil, false
+	}
+	switch m.Name {
+	case "pip", "uv":
+		return m.Cmd(true, m.Install, name+"=="+version), true
+	case "composer":
+		return m.Cmd(true, m.Install, name+":"+version), true
+	case "bundle":
+		// bundle add only accepts the version through an option.
+		argv := append(append([]string{}, m.Install...), name, "--version", version)
+		return m.command(true, argv), true
+	default:
+		return m.Cmd(true, m.Install, name+"@"+version), true
+	}
+}
+
+func (m Manager) command(mutate bool, argv []string) *exec.Cmd {
 	sudo := mutate && NeedsSudo(m)
 	if sudo {
 		prefix := []string{"sudo", "-n"}

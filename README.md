@@ -90,6 +90,22 @@ pip has no native "upgrade all": `U` upgrades the packages listed in the Updates
 
 Other managers remain available for all their supported operations but display a message indicating that update listing is unsupported.
 
+## Security Checks
+
+When `[security] enabled = true` (the default), lazymanager queries [OSV.dev](https://osv.dev) for every installed package and every dependency found in the project's lockfile. This includes indirect dependencies that the Packages panel does not list. Supported lockfiles are `package-lock.json`/`npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `poetry.lock`, `uv.lock`, `Cargo.lock`, `composer.lock`, `Gemfile.lock`, `go.sum` and `go.mod`.
+
+**Privacy:** package names, versions and the matching ecosystem are sent to OSV.dev, a service maintained by Google. No user or machine identifiers are sent, and the User-Agent is the generic `lazymanager`. Results are cached on disk for one hour under the user cache directory (`~/.cache/lazymanager/security.json` on Linux). Without network access the panel keeps working and shows `security check unavailable`. When `min_release_age_days` is set, release dates are also queried from the package registries (npm, PyPI, crates.io, Go, Packagist and RubyGems).
+
+Advisory text is sanitized before display. Malicious packages (`MAL-…` advisories) are marked `!!` in red; critical/high vulnerabilities get a red `!` and medium/low ones a yellow `!`. Affected packages that have no update available are also marked in the Packages panel, and the Managers panel shows a red `N!` badge. `u` proposes the fixed version from the advisory, or removal when a malicious version has no fix.
+
+To opt out (or to mark updates published less than N days ago with `⏳` and sort them last):
+
+```toml
+[security]
+enabled = false
+min_release_age_days = 3
+```
+
 ## Supported Package Managers
 
 **System:** `apt`, `dnf`, `pacman`, `zypper`, `apk`, `xbps`, `pkg` (FreeBSD), `brew`, `flatpak`.
@@ -115,6 +131,10 @@ When a `pnpm`, `yarn`, or `bun` lockfile is detected, `npm` is not offered.
 │   │   ├── table.go
 │   │   ├── parse.go
 │   │   └── manager_test.go
+│   ├── security
+│   │   ├── security.go
+│   │   ├── lockfile.go
+│   │   └── release.go
 │   └── ui
 │       ├── model.go
 │       ├── update.go
