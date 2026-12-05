@@ -50,6 +50,7 @@ type registrySearchMsg struct {
 
 type installedMsg struct {
 	manager string
+	key     string
 	pkgs    []manager.Package
 	err     error
 }
@@ -71,7 +72,7 @@ func (s *searchState) cancelSearch() {
 func installedCmd(mgr manager.Manager) tea.Cmd {
 	return func() tea.Msg {
 		pkgs, err := mgr.Installed()
-		return installedMsg{manager: mgr.Name, pkgs: pkgs, err: err}
+		return installedMsg{manager: mgr.Name, key: mgr.Key(), pkgs: pkgs, err: err}
 	}
 }
 
@@ -113,7 +114,7 @@ func searchPlaceholder(registry string) string {
 	return "search " + registry + " (2+ chars)"
 }
 
-func (m *model) setInstalled(managerName string, pkgs []manager.Package) {
+func (m *model) setInstalled(managerKey string, pkgs []manager.Package) {
 	if m.installed == nil {
 		m.installed = make(map[string]map[string]bool)
 	}
@@ -121,7 +122,7 @@ func (m *model) setInstalled(managerName string, pkgs []manager.Package) {
 	for _, p := range pkgs {
 		names[p.Name] = true
 	}
-	m.installed[managerName] = names
+	m.installed[managerKey] = names
 }
 
 func (m model) searchInstalled(name string) bool {
@@ -129,18 +130,21 @@ func (m model) searchInstalled(name string) bool {
 	if !ok {
 		return false
 	}
-	return m.installed[mgr.Name][name]
+	return m.installed[mgr.Key()][name]
 }
 
 // registryManager returns the project manager that installs packages for a
 // registry, preferring the manager currently selected in the UI.
 func (m model) registryManager(registry string) (manager.Manager, bool) {
-	if cur, ok := m.currentManager(); ok {
+	if cur, ok := m.currentManager(); ok && m.canRun(cur) {
 		if name, has := manager.RegistryNameFor(cur.Name); has && name == registry {
 			return cur, true
 		}
 	}
-	for _, mgr := range m.managers {
+	for _, mgr := range append(append([]manager.Manager{}, m.systemManagers...), m.projectManagers...) {
+		if !m.canRun(mgr) {
+			continue
+		}
 		if name, has := manager.RegistryNameFor(mgr.Name); has && name == registry {
 			return mgr, true
 		}
@@ -194,8 +198,8 @@ func (m *model) openSearch(global bool) tea.Cmd {
 	m.input.SetValue("")
 	m.input.Placeholder = searchPlaceholder(registry)
 	cmds := []tea.Cmd{m.input.Focus()}
-	if mgr, ok := m.registryManager(registry); ok {
-		if _, known := m.installed[mgr.Name]; !known {
+	if mgr, ok := m.registryManager(registry); ok && m.canRun(mgr) {
+		if _, known := m.installed[mgr.Key()]; !known {
 			cmds = append(cmds, installedCmd(mgr))
 		}
 	}
@@ -285,8 +289,8 @@ func (m *model) cycleRegistry(dir int) tea.Cmd {
 	m.search.err = ""
 	m.input.Placeholder = searchPlaceholder(m.search.registry)
 	var cmds []tea.Cmd
-	if mgr, ok := m.registryManager(m.search.registry); ok {
-		if _, known := m.installed[mgr.Name]; !known {
+	if mgr, ok := m.registryManager(m.search.registry); ok && m.canRun(mgr) {
+		if _, known := m.installed[mgr.Key()]; !known {
 			cmds = append(cmds, installedCmd(mgr))
 		}
 	}

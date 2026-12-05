@@ -35,6 +35,8 @@ func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
 	dir := flag.String("C", "", "directory to inspect (default: current directory)")
 	noProject := flag.Bool("no-project", false, "only system managers; skip project managers")
+	systemTab := flag.Bool("system", false, "start on the System tab")
+	projectTab := flag.Bool("project", false, "start on the Project tab")
 	themeName := flag.String("theme", "", "theme name (overrides config.toml)")
 	listThemes := flag.Bool("list-themes", false, "list available themes and exit")
 	printConfig := flag.Bool("print-config", false, "print the default configuration and exit")
@@ -98,36 +100,29 @@ func main() {
 			return cfg.IsManagerDisabled(m.Name)
 		})
 	}
-	// Project managers can execute repo-controlled code (Gemfile, .yarnrc,
-	// .cargo/config.toml, composer plugins), so gate them behind trust.
-	// Each directory a project manager runs in needs trust; it may be a parent
-	// of the inspected one.
-	var untrusted []string
-	for _, m := range managers {
-		if m.Kind == "project" && !manager.IsTrusted(m.Dir) && !slices.Contains(untrusted, m.Dir) {
-			untrusted = append(untrusted, m.Dir)
-		}
-	}
-	switch {
-	case *noProject:
+	if *noProject {
 		managers = manager.SystemOnly(managers)
-	case len(untrusted) > 0:
-		fmt.Printf("Project files found in:\n  %s\nListing dependencies may run code from there.\nTrust? [y/N] ", strings.Join(untrusted, "\n  "))
-		var ans string
-		_, _ = fmt.Scanln(&ans)
-		if ans != "y" && ans != "Y" {
-			managers = manager.SystemOnly(managers)
-			break
-		}
-		for _, d := range untrusted {
-			if err := manager.Trust(d); err != nil {
-				fmt.Fprintln(os.Stderr, "lazymanager: could not save trust:", err)
-			}
-		}
+	}
+	startTab := cfg.Managers.StartTab
+	if *noProject {
+		startTab = "system"
+	}
+	if *systemTab {
+		startTab = "system"
+	}
+	if *projectTab {
+		startTab = "project"
 	}
 
 	program := tea.NewProgram(
-		ui.New(abs, managers, ui.Options{Theme: active, Config: cfg, Warnings: warnings, NoColor: noColor}),
+		ui.New(abs, managers, ui.Options{
+			Theme:     active,
+			Config:    cfg,
+			Warnings:  warnings,
+			NoColor:   noColor,
+			StartTab:  startTab,
+			NoProject: *noProject,
+		}),
 		tea.WithAltScreen(),
 		tea.WithMouseCellMotion(),
 	)

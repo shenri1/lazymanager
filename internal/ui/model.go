@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -26,6 +27,13 @@ const (
 	focusDetails
 )
 
+type managerTab int
+
+const (
+	tabSystem managerTab = iota
+	tabProject
+)
+
 type promptKind int
 
 const (
@@ -46,6 +54,7 @@ const (
 	confirmInstallDeps
 	confirmBuild
 	confirmInstall
+	confirmTrust
 )
 
 const everythingUpToDate = "everything is up to date"
@@ -55,9 +64,19 @@ type model struct {
 	styles styles
 	keys   keymap
 
-	cwd      string
-	managers []manager.Manager
-	mCursor  int
+	cwd             string
+	managers        []manager.Manager // active tab
+	systemManagers  []manager.Manager
+	projectManagers []manager.Manager
+	mgrTab          managerTab
+	sysCursor       int
+	projCursor      int
+	mCursor         int
+	scanning        bool
+	scanDone        bool
+	projectNotices  []string
+	tabChosen       bool
+	startAuto       bool
 
 	packages []manager.Package
 	filtered []manager.Package
@@ -160,6 +179,7 @@ type model struct {
 
 type packagesMsg struct {
 	manager string
+	key     string
 	seq     int // request id; stale responses are dropped
 	pkgs    []manager.Package
 	err     error
@@ -167,6 +187,7 @@ type packagesMsg struct {
 
 type updatesMsg struct {
 	manager string
+	key     string
 	seq     int // request id (per manager); stale responses are dropped
 	pkgs    []manager.Package
 	err     error
@@ -174,6 +195,7 @@ type updatesMsg struct {
 
 type securityMsg struct {
 	manager string
+	key     string
 	seq     int
 	report  security.Report
 	recent  map[string]string
@@ -182,9 +204,17 @@ type securityMsg struct {
 
 type missingDepsMsg struct {
 	manager string
+	key     string
 	seq     int // request id; stale responses are dropped
 	deps    []string
 	err     error
+}
+
+type projectScanMsg struct {
+	managers  []manager.Manager
+	notices   []string
+	truncated bool
+	err       error
 }
 
 type infoMsg struct {
@@ -202,10 +232,12 @@ type searchMsg struct {
 // Options carries the loaded configuration and theme into the TUI. The zero
 // value is valid: it uses the built-in defaults.
 type Options struct {
-	Theme    theme.Theme
-	Config   config.Config
-	Warnings []string
-	NoColor  bool
+	Theme     theme.Theme
+	Config    config.Config
+	Warnings  []string
+	NoColor   bool
+	StartTab  string // "auto", "system" or "project"
+	NoProject bool
 }
 
 func New(cwd string, managers []manager.Manager, opts ...Options) model {
@@ -235,44 +267,89 @@ func New(cwd string, managers []manager.Manager, opts ...Options) model {
 	sudoIn.CharLimit = 256
 	sudoIn.Width = 42
 
+	system, project := splitManagers(managers)
+	start := strings.ToLower(strings.TrimSpace(o.StartTab))
 	m := model{
-		cfg:          o.Config,
-		styles:       newStyles(o.Theme, o.Config.GUI.SelectionStyle, o.Config.GUI.NerdFonts, o.NoColor, o.Config.Theme.PaintBackground),
-		keys:         newKeymap(o.Config.Keybinding),
-		cwd:          cwd,
-		managers:     managers,
-		details:      viewport.New(0, 0),
-		detailsTitle: "Details",
-		sudoInput:    sudoIn,
-		spin:         sp,
-		input:        in,
-		updatesCache: make(map[string][]manager.Package),
-		updateWarned: make(map[string]bool),
-		installed:    make(map[string]map[string]bool),
-		secReports:   make(map[string]security.Report),
-		secRecent:    make(map[string]map[string]string),
-		secSeq:       make(map[string]int),
-		search:       newSearchState(),
+		cfg:             o.Config,
+		styles:          newStyles(o.Theme, o.Config.GUI.SelectionStyle, o.Config.GUI.NerdFonts, o.NoColor, o.Config.Theme.PaintBackground),
+		keys:            newKeymap(o.Config.Keybinding),
+		cwd:             cwd,
+		systemManagers:  system,
+		projectManagers: project,
+		mgrTab:          tabSystem,
+		startAuto:       start == "" || start == "auto",
+		details:         viewport.New(0, 0),
+		detailsTitle:    "Details",
+		sudoInput:       sudoIn,
+		spin:            sp,
+		input:           in,
+		updatesCache:    make(map[string][]manager.Package),
+		updateWarned:    make(map[string]bool),
+		installed:       make(map[string]map[string]bool),
+		secReports:      make(map[string]security.Report),
+		secRecent:       make(map[string]map[string]string),
+		secSeq:          make(map[string]int),
+		search:          newSearchState(),
 	}
+	if start == "project" || (start != "system" && len(project) > 0) {
+		m.mgrTab = tabProject
+	}
+	m.managers = m.tabManagers()
 	if len(o.Warnings) > 0 {
 		m.status = strings.Join(o.Warnings, " · ")
 		m.statusWarn = true
 	}
-	if len(managers) == 0 {
-		m.setDetails("Details", "no package managers detected")
+	m.scanning = !o.NoProject
+	m.spinning = m.scanning
+	if len(m.managers) == 0 {
+		if m.scanning {
+			m.setDetails("Details", "scanning project…")
+		} else {
+			m.setDetails("Details", m.emptyManagersText())
+		}
+		return m
+	}
+	if mgr, ok := m.currentManager(); ok && m.blockManager(mgr) {
 		return m
 	}
 	m.loadPkgs = true
-	mgr, ok := m.currentManager()
-	if ok && len(mgr.Outdated) > 0 {
+	if mgr, ok := m.currentManager(); ok && len(mgr.Outdated) > 0 {
 		m.loadUpdates = true
 	}
-	m.spinning = m.loadPkgs || m.loadUpdates
+	m.spinning = m.spinning || m.loadPkgs || m.loadUpdates
 	return m
+}
+
+func splitManagers(managers []manager.Manager) (system, project []manager.Manager) {
+	for _, mgr := range managers {
+		if mgr.Kind == "project" {
+			project = append(project, mgr)
+		} else {
+			system = append(system, mgr)
+		}
+	}
+	return system, project
+}
+
+func (m model) tabManagers() []manager.Manager {
+	if m.mgrTab == tabProject {
+		return m.projectManagers
+	}
+	return m.systemManagers
+}
+
+func (m model) emptyManagersText() string {
+	if m.mgrTab == tabProject {
+		return "no project managers detected"
+	}
+	return "no package managers detected"
 }
 
 func (m model) Init() tea.Cmd {
 	var cmds []tea.Cmd
+	if m.scanning {
+		cmds = append(cmds, scanProjectsCmd(m.cwd))
+	}
 	if m.spinning {
 		cmds = append(cmds, m.spin.Tick)
 	}
@@ -290,35 +367,51 @@ func (m model) Init() tea.Cmd {
 	// Managers panel can show their badges and A knows what is pending. The
 	// current manager is already loaded above.
 	cur, hasCur := m.currentManager()
-	for _, mgr := range m.managers {
-		if mgr.Kind != "system" || len(mgr.Outdated) == 0 {
+	for _, mgr := range m.systemManagers {
+		if len(mgr.Outdated) == 0 {
 			continue
 		}
-		if hasCur && mgr.Name == cur.Name {
+		if hasCur && mgr.Key() == cur.Key() {
 			continue
 		}
 		cmds = append(cmds, updatesCmd(mgr, 0))
 	}
-	// Security checks run in the background for every ecosystem manager.
-	for _, mgr := range m.managers {
+	// Security checks run in the background for system managers and for the
+	// selected project manager only; project commands need trust first.
+	for _, mgr := range m.systemManagers {
 		if _, ok := security.EcosystemFor(mgr.Name); ok {
 			cmds = append(cmds, m.securityScan(mgr, nil))
 		}
 	}
+	if hasCur && cur.Kind == "project" && m.canRun(cur) {
+		cmds = append(cmds, m.securityScan(cur, nil))
+	}
 	return tea.Batch(cmds...)
+}
+
+func scanProjectsCmd(cwd string) tea.Cmd {
+	return func() tea.Msg {
+		result := manager.ScanProjects(cwd, manager.DefaultScanOptions())
+		return projectScanMsg{
+			managers:  result.Managers,
+			notices:   result.Notices,
+			truncated: result.Truncated,
+			err:       result.Err,
+		}
+	}
 }
 
 func listCmd(mgr manager.Manager, seq int) tea.Cmd {
 	return func() tea.Msg {
 		pkgs, err := mgr.Installed()
-		return packagesMsg{manager: mgr.Name, seq: seq, pkgs: pkgs, err: err}
+		return packagesMsg{manager: mgr.Name, key: mgr.Key(), seq: seq, pkgs: pkgs, err: err}
 	}
 }
 
 func updatesCmd(mgr manager.Manager, seq int) tea.Cmd {
 	return func() tea.Msg {
 		pkgs, err := mgr.Updates()
-		return updatesMsg{manager: mgr.Name, seq: seq, pkgs: pkgs, err: err}
+		return updatesMsg{manager: mgr.Name, key: mgr.Key(), seq: seq, pkgs: pkgs, err: err}
 	}
 }
 
@@ -338,7 +431,7 @@ func securityScanCmd(mgr manager.Manager, updates []manager.Package, minAge, seq
 		}
 		deps := security.Dependencies(mgr.Name, mgr.Dir, pkgs)
 		if listErr != nil && len(deps) == 0 {
-			return securityMsg{manager: mgr.Name, seq: seq, err: listErr}
+			return securityMsg{manager: mgr.Name, key: mgr.Key(), seq: seq, err: listErr}
 		}
 
 		report, err := security.Check(ctx, mgr.Name, deps)
@@ -350,27 +443,28 @@ func securityScanCmd(mgr manager.Manager, updates []manager.Package, minAge, seq
 			}
 			recent, _ = security.RecentVersions(ctx, mgr.Name, ups, minAge)
 		}
-		return securityMsg{manager: mgr.Name, seq: seq, report: report, recent: recent, err: err}
+		return securityMsg{manager: mgr.Name, key: mgr.Key(), seq: seq, report: report, recent: recent, err: err}
 	}
 }
 
 // securityScan starts a background check for a manager and returns its request
 // id command. A disabled security check returns nil.
 func (m model) securityScan(mgr manager.Manager, updates []manager.Package) tea.Cmd {
-	if !m.cfg.Security.Enabled {
+	if !m.cfg.Security.Enabled || !m.canRun(mgr) {
 		return nil
 	}
 	if _, ok := security.EcosystemFor(mgr.Name); !ok {
 		return nil
 	}
-	m.secSeq[mgr.Name]++
-	return securityScanCmd(mgr, updates, m.cfg.Security.MinReleaseAgeDays, m.secSeq[mgr.Name])
+	key := mgr.Key()
+	m.secSeq[key]++
+	return securityScanCmd(mgr, updates, m.cfg.Security.MinReleaseAgeDays, m.secSeq[key])
 }
 
 func missingDepsCmd(mgr manager.Manager, seq int) tea.Cmd {
 	return func() tea.Msg {
 		deps, err := mgr.MissingDeps(mgr)
-		return missingDepsMsg{manager: mgr.Name, seq: seq, deps: deps, err: err}
+		return missingDepsMsg{manager: mgr.Name, key: mgr.Key(), seq: seq, deps: deps, err: err}
 	}
 }
 
@@ -422,20 +516,20 @@ func filterPackages(pkgs []manager.Package, query string) []manager.Package {
 
 // updateRank orders the Updates panel: malicious, high/critical,
 // medium/low/unknown, ordinary updates, then too-new releases.
-func (m model) updateRank(managerName string, p manager.Package) int {
-	if advisory, ok := m.secReports[managerName].Worst(p.Name); ok {
+func (m model) updateRank(managerKey string, p manager.Package) int {
+	if advisory, ok := m.secReports[managerKey].Worst(p.Name); ok {
 		return advisory.Rank()
 	}
-	if m.secRecent[managerName][p.Name] == p.Version {
+	if m.secRecent[managerKey][p.Name] == p.Version {
 		return 4
 	}
 	return 3
 }
 
-func (m model) sortUpdates(managerName string, pkgs []manager.Package) []manager.Package {
+func (m model) sortUpdates(managerKey string, pkgs []manager.Package) []manager.Package {
 	out := append([]manager.Package(nil), pkgs...)
 	sort.SliceStable(out, func(i, j int) bool {
-		ri, rj := m.updateRank(managerName, out[i]), m.updateRank(managerName, out[j])
+		ri, rj := m.updateRank(managerKey, out[i]), m.updateRank(managerKey, out[j])
 		if ri != rj {
 			return ri < rj
 		}
@@ -444,15 +538,15 @@ func (m model) sortUpdates(managerName string, pkgs []manager.Package) []manager
 	return out
 }
 
-func (m model) hasUpdate(managerName, name string) bool {
-	if mgr, ok := m.currentManager(); ok && mgr.Name == managerName {
+func (m model) hasUpdate(managerKey, name string) bool {
+	if mgr, ok := m.currentManager(); ok && mgr.Key() == managerKey {
 		for _, u := range m.updates {
 			if u.Name == name {
 				return true
 			}
 		}
 	}
-	for _, u := range m.updatesCache[managerName] {
+	for _, u := range m.updatesCache[managerKey] {
 		if u.Name == name {
 			return true
 		}
@@ -489,11 +583,12 @@ func upgradeTargets(mgrs []manager.Manager, cache map[string][]manager.Package, 
 		if mgr.Kind != "system" || len(mgr.Outdated) == 0 {
 			continue
 		}
-		if _, bad := failed[mgr.Name]; bad {
+		key := mgr.Key()
+		if _, bad := failed[key]; bad {
 			skipped = append(skipped, mgr.Name)
 			continue
 		}
-		pkgs, known := cache[mgr.Name]
+		pkgs, known := cache[key]
 		if !known {
 			pending = append(pending, mgr.Name)
 			continue
@@ -510,7 +605,7 @@ func upgradeTargets(mgrs []manager.Manager, cache map[string][]manager.Package, 
 func upgradeSummary(targets []manager.Manager, cache map[string][]manager.Package, skipped []string) string {
 	parts := make([]string, 0, len(targets))
 	for _, mgr := range targets {
-		parts = append(parts, fmt.Sprintf("%s (%d)", mgr.Name, len(cache[mgr.Name])))
+		parts = append(parts, fmt.Sprintf("%s (%d)", mgr.Name, len(cache[mgr.Key()])))
 	}
 	s := strings.Join(parts, ", ")
 	if len(skipped) > 0 {
@@ -524,6 +619,169 @@ func (m model) currentManager() (manager.Manager, bool) {
 		return manager.Manager{}, false
 	}
 	return m.managers[m.mCursor], true
+}
+
+// canRun reports whether commands may run for mgr. Project directories must be
+// trusted first, and missing binaries have no actions.
+func (m model) canRun(mgr manager.Manager) bool {
+	if mgr.Missing {
+		return false
+	}
+	return mgr.Kind != "project" || mgr.Dir == "" || manager.IsTrusted(mgr.Dir)
+}
+
+// blockManager explains why the selected manager cannot be used. An untrusted
+// project asks for trust; a missing binary is reported without running it.
+func (m *model) blockManager(mgr manager.Manager) bool {
+	if mgr.Missing {
+		m.packages = nil
+		m.filtered = nil
+		m.updates = nil
+		m.loadPkgs = false
+		m.loadUpdates = false
+		m.status = mgr.Name + " is not installed"
+		m.statusErr = false
+		m.statusWarn = true
+		m.setDetails("Details: "+m.managerLabel(mgr), mgr.Name+" is not installed.\nInstall it to manage this project.")
+		return true
+	}
+	if mgr.Kind == "project" && mgr.Dir != "" && !manager.IsTrusted(mgr.Dir) {
+		m.packages = nil
+		m.filtered = nil
+		m.updates = nil
+		m.loadPkgs = false
+		m.loadUpdates = false
+		m.confirm = confirmTrust
+		m.confirmAt = mgr.Dir
+		m.setDetails("Details: "+m.managerLabel(mgr), "Project directory is not trusted.\n\nProject commands may run code from this directory.\nTrust "+mgr.Dir+"?")
+		return true
+	}
+	return false
+}
+
+func (m model) managerDirLabel(mgr manager.Manager) string {
+	if mgr.Kind != "project" {
+		return ""
+	}
+	note := strings.TrimSuffix(mgr.Note, ", system python")
+	if note == "system python" {
+		note = ""
+	}
+	if note != "" {
+		return formatDirLabel(note)
+	}
+	if mgr.Dir != "" {
+		if rel, err := filepath.Rel(m.cwd, mgr.Dir); err == nil {
+			return formatDirLabel(filepath.ToSlash(rel))
+		}
+	}
+	return ""
+}
+
+func formatDirLabel(dir string) string {
+	if dir == "." || dir == ".." || strings.HasPrefix(dir, "../") || strings.HasSuffix(dir, "/") {
+		return dir
+	}
+	return dir + "/"
+}
+
+func (m model) managerNote(mgr manager.Manager) string {
+	dir := strings.TrimSuffix(m.managerDirLabel(mgr), "/")
+	note := mgr.Note
+	if dir != "" {
+		note = strings.TrimPrefix(note, dir+", ")
+	}
+	if note == dir || strings.TrimSuffix(note, "/") == dir || note == "." || note == "" {
+		return ""
+	}
+	return note
+}
+
+func (m model) managerLabel(mgr manager.Manager) string {
+	if dir := m.managerDirLabel(mgr); dir != "" {
+		return mgr.Name + " (" + dir + ")"
+	}
+	return mgr.Name
+}
+
+func (m model) projectTabVisible() bool {
+	return len(m.projectManagers) > 0 || m.mgrTab == tabProject
+}
+
+func (m model) visibleTabs() []managerTab {
+	tabs := []managerTab{tabSystem}
+	if m.projectTabVisible() {
+		tabs = append(tabs, tabProject)
+	}
+	return tabs
+}
+
+// setTab preserves each tab's own cursor and reloads the selected manager.
+func (m *model) setTab(tab managerTab) tea.Cmd {
+	if m.mgrTab == tab {
+		m.focus = focusManagers
+		return nil
+	}
+	if m.mgrTab == tabProject {
+		m.projCursor = m.mCursor
+	} else {
+		m.sysCursor = m.mCursor
+	}
+	m.mgrTab = tab
+	if tab == tabProject {
+		m.mCursor = m.projCursor
+	} else {
+		m.mCursor = m.sysCursor
+	}
+	m.managers = m.tabManagers()
+	if len(m.managers) == 0 {
+		m.mCursor = 0
+	} else {
+		m.mCursor = clamp(m.mCursor, 0, len(m.managers)-1)
+	}
+	m.focus = focusManagers
+	return m.managerChanged()
+}
+
+func (m *model) switchTab(dir int) tea.Cmd {
+	tabs := m.visibleTabs()
+	if len(tabs) < 2 {
+		m.focus = focusManagers
+		return nil
+	}
+	idx := 0
+	for i, tab := range tabs {
+		if tab == m.mgrTab {
+			idx = (i + dir + len(tabs)) % len(tabs)
+			break
+		}
+	}
+	m.tabChosen = true
+	return m.setTab(tabs[idx])
+}
+
+func mergeProjectManagers(old, scanned []manager.Manager) []manager.Manager {
+	byKey := make(map[string]manager.Manager, len(old)+len(scanned))
+	order := make([]string, 0, len(old)+len(scanned))
+	for _, mgr := range old {
+		key := mgr.Key()
+		if _, seen := byKey[key]; !seen {
+			order = append(order, key)
+		}
+		byKey[key] = mgr
+	}
+	for _, mgr := range scanned {
+		key := mgr.Key()
+		if _, seen := byKey[key]; !seen {
+			order = append(order, key)
+		}
+		byKey[key] = mgr
+	}
+	out := make([]manager.Manager, 0, len(order))
+	for _, key := range order {
+		out = append(out, byKey[key])
+	}
+	return out
 }
 
 func (m model) currentPackage() (manager.Package, bool) {
@@ -543,7 +801,7 @@ func (m model) currentUpdate() (manager.Package, bool) {
 func (m *model) applyFilter() {
 	base := m.packages
 	if mgr, ok := m.currentManager(); ok {
-		if extra := m.extraSecurityPackages(mgr.Name); len(extra) > 0 {
+		if extra := m.extraSecurityPackages(mgr.Key()); len(extra) > 0 {
 			base = append(append([]manager.Package(nil), m.packages...), extra...)
 			sort.SliceStable(base, func(i, j int) bool { return base[i].Name < base[j].Name })
 		}
@@ -560,8 +818,8 @@ func (m *model) applyFilter() {
 // extraSecurityPackages returns affected lockfile dependencies that the
 // manager's direct listing does not include, so they are selectable in
 // Packages and their Details can show the dependency path.
-func (m model) extraSecurityPackages(managerName string) []manager.Package {
-	if len(m.secReports[managerName].Findings) == 0 {
+func (m model) extraSecurityPackages(managerKey string) []manager.Package {
+	if len(m.secReports[managerKey].Findings) == 0 {
 		return nil
 	}
 	installed := make(map[string]bool, len(m.packages))
@@ -570,7 +828,7 @@ func (m model) extraSecurityPackages(managerName string) []manager.Package {
 	}
 	seen := make(map[string]bool)
 	var out []manager.Package
-	for _, f := range m.secReports[managerName].Findings {
+	for _, f := range m.secReports[managerKey].Findings {
 		if installed[f.Package] || seen[f.Package] {
 			continue
 		}
@@ -607,7 +865,7 @@ func (m *model) ensureSpin() tea.Cmd {
 // false the status bar announces the refresh.
 func (m *model) startPackages(quiet bool) tea.Cmd {
 	mgr, ok := m.currentManager()
-	if !ok {
+	if !ok || !m.canRun(mgr) {
 		return nil
 	}
 	m.packages = nil
@@ -627,9 +885,10 @@ func (m *model) startPackages(quiet bool) tea.Cmd {
 // is discarded; otherwise a cached list is used immediately.
 func (m *model) startUpdates(force bool) tea.Cmd {
 	mgr, ok := m.currentManager()
-	if !ok {
+	if !ok || !m.canRun(mgr) {
 		return nil
 	}
+	key := mgr.Key()
 	m.updatesErr = ""
 	if len(mgr.Outdated) == 0 {
 		m.updates = nil
@@ -642,19 +901,19 @@ func (m *model) startUpdates(force bool) tea.Cmd {
 		if u, ok := m.currentUpdate(); ok {
 			m.updSel, m.updIdx = u.Name, m.updCursor // keep the selection across the refresh
 		}
-		delete(m.updatesCache, mgr.Name)
-		delete(m.updatesFailed, mgr.Name)
-	} else if cached, ok := m.updatesCache[mgr.Name]; ok {
+		delete(m.updatesCache, key)
+		delete(m.updatesFailed, key)
+	} else if cached, ok := m.updatesCache[key]; ok {
 		m.updates = cached
 		m.updCursor = 0
 		m.loadUpdates = false
 		return nil
 	}
-	delete(m.updatesFailed, mgr.Name) // retrying: back to "pending"
+	delete(m.updatesFailed, key) // retrying: back to "pending"
 	m.updates = nil
 	m.updCursor = 0
 	m.loadUpdates = true
-	return tea.Batch(m.ensureSpin(), updatesCmd(mgr, m.nextUpdSeq(mgr.Name)))
+	return tea.Batch(m.ensureSpin(), updatesCmd(mgr, m.nextUpdSeq(key)))
 }
 
 func (m *model) managerChanged() tea.Cmd {
@@ -670,12 +929,24 @@ func (m *model) managerChanged() tea.Cmd {
 	if !m.running {
 		m.setDetails("Details", "")
 	}
+	mgr, ok := m.currentManager()
+	if !ok {
+		m.packages = nil
+		m.filtered = nil
+		m.updates = nil
+		m.loadPkgs = false
+		m.loadUpdates = false
+		if !m.running {
+			m.setDetails("Details", m.emptyManagersText())
+		}
+		return nil
+	}
+	if m.blockManager(mgr) {
+		return nil
+	}
 	pkgs := m.startPackages(false)
 	updates := m.startUpdates(false)
-	var sec tea.Cmd
-	if mgr, ok := m.currentManager(); ok {
-		sec = m.securityScan(mgr, m.updates)
-	}
+	sec := m.securityScan(mgr, m.updates)
 	return tea.Batch(pkgs, updates, sec)
 }
 
@@ -692,11 +963,15 @@ func (m *model) packageChanged() tea.Cmd {
 		m.statusWarn = false
 		return nil
 	}
+	mgr, ok := m.currentManager()
+	if !ok || !m.canRun(mgr) {
+		return nil
+	}
 	m.holdRunOutput = false
 	m.infoPkg = pkg.Name
 	m.loadInfo = true
 	m.setDetails("Details", "loading info…")
-	return tea.Batch(m.ensureSpin(), infoCmd(m.managers[m.mCursor], pkg.Name))
+	return tea.Batch(m.ensureSpin(), infoCmd(mgr, pkg.Name))
 }
 
 // updateInfo loads information for the selected update. While a mutation is

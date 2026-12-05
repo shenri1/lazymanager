@@ -40,6 +40,7 @@ type GUIConfig struct {
 type ManagersConfig struct {
 	Disabled             []string `toml:"disabled"`
 	ManyUpdatesThreshold int      `toml:"many_updates_threshold"`
+	StartTab             string   `toml:"start_tab"`
 }
 
 type SecurityConfig struct {
@@ -87,6 +88,8 @@ var actionOrder = []string{
 	"bottom",
 	"next_panel",
 	"prev_panel",
+	"next_tab",
+	"prev_tab",
 	"focus_managers",
 	"focus_packages",
 	"focus_updates",
@@ -115,6 +118,8 @@ var defaultBindings = map[string]KeyList{
 	"bottom":             {"G"},
 	"next_panel":         {"tab", "l", "right"},
 	"prev_panel":         {"shift+tab", "h", "left"},
+	"next_tab":           {"]"},
+	"prev_tab":           {"["},
 	"focus_managers":     {"1"},
 	"focus_packages":     {"2"},
 	"focus_updates":      {"3"},
@@ -147,6 +152,7 @@ func Default() Config {
 		Managers: ManagersConfig{
 			Disabled:             []string{},
 			ManyUpdatesThreshold: DefaultManyUpdates,
+			StartTab:             "auto",
 		},
 		Security: SecurityConfig{
 			Enabled: true,
@@ -244,6 +250,14 @@ func (c *Config) normalize() []string {
 	if c.Managers.ManyUpdatesThreshold <= 0 {
 		warnings = append(warnings, fmt.Sprintf("config: many_updates_threshold must be positive; using %d", DefaultManyUpdates))
 		c.Managers.ManyUpdatesThreshold = DefaultManyUpdates
+	}
+
+	c.Managers.StartTab = strings.ToLower(strings.TrimSpace(c.Managers.StartTab))
+	switch c.Managers.StartTab {
+	case "auto", "system", "project":
+	default:
+		warnings = append(warnings, fmt.Sprintf("config: unknown start_tab %q; using auto", c.Managers.StartTab))
+		c.Managers.StartTab = "auto"
 	}
 
 	if c.Security.MinReleaseAgeDays < 0 {
@@ -382,6 +396,8 @@ top = "g"
 bottom = "G"
 next_panel = ["tab", "l", "right"]
 prev_panel = ["shift+tab", "h", "left"]
+next_tab = "]"
+prev_tab = "["
 focus_managers = "1"
 focus_packages = "2"
 focus_updates = "3"
@@ -401,6 +417,8 @@ info = "enter"
 disabled = []
 # Pending updates at which the yellow warning starts.
 many_updates_threshold = 30
+# Tab to focus on startup: auto (Project inside a repository), system or project.
+start_tab = "auto"
 
 [security]
 # Check installed packages and lockfile dependencies against OSV.dev.
