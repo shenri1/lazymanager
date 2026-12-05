@@ -19,6 +19,10 @@ const maxRunLines = 2000
 // maxCommandLog caps the in-memory session history shown by the Command Log.
 const maxCommandLog = 500
 
+// runIdleTimeout is how long a command may print nothing before Details warns
+// that it may be waiting for input.
+const runIdleTimeout = 30 * time.Second
+
 // appendHistory is a var so tests can avoid touching the real audit file.
 var appendHistory = history.Append
 
@@ -46,6 +50,12 @@ type runMsg struct {
 	done      bool
 	err       error
 	command   *history.Entry
+}
+
+// runIdleMsg asks whether the run has been silent for runIdleTimeout. gen
+// scopes the check to one run.
+type runIdleMsg struct {
+	gen int
 }
 
 // step is one command in a mutation. A mutation normally has a single step;
@@ -130,6 +140,10 @@ func (m *model) beginRun(label string, steps []step) tea.Cmd {
 	m.quitWarned = false
 	m.quitWaiting = false
 	m.holdRunOutput = false
+	m.runGen++
+	m.runIdlePending = false
+	m.runIdleWarned = false
+	m.runLastOutput = time.Now()
 	m.infoPkg = ""
 	m.loadInfo = false
 	m.detailsTitle = ""
@@ -177,7 +191,24 @@ func (m *model) beginRun(label string, steps []step) tea.Cmd {
 		}
 		ch <- runMsg{done: true, err: firstErr}
 	}()
-	return tea.Batch(m.ensureSpin(), waitRun(ch))
+	return tea.Batch(m.ensureSpin(), waitRun(ch), m.armRunIdle())
+}
+
+// armRunIdle schedules the next inactivity check. Only one check is
+// outstanding; output received while it is pending delays the next one.
+func (m *model) armRunIdle() tea.Cmd {
+	if m.runIdlePending {
+		return nil
+	}
+	delay := runIdleTimeout - time.Since(m.runLastOutput)
+	if delay < 0 {
+		delay = 0
+	}
+	m.runIdlePending = true
+	gen := m.runGen
+	return tea.Tick(delay, func(time.Time) tea.Msg {
+		return runIdleMsg{gen: gen}
+	})
 }
 
 func streamStep(c *exec.Cmd, ch chan<- runMsg) error {

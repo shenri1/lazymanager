@@ -317,10 +317,13 @@ func (c *Config) normalizeKeybindings() []string {
 }
 
 // IsManagerDisabled reports whether name is listed in [managers].disabled,
-// ignoring case and surrounding spaces.
+// ignoring case and surrounding spaces. A scoped manager such as
+// "flatpak (user)" also matches its base name, so "flatpak" disables both.
 func (c Config) IsManagerDisabled(name string) bool {
+	base, _, _ := strings.Cut(name, " (")
 	for _, disabled := range c.Managers.Disabled {
-		if strings.EqualFold(strings.TrimSpace(disabled), name) {
+		disabled = strings.TrimSpace(disabled)
+		if strings.EqualFold(disabled, name) || (base != name && strings.EqualFold(disabled, base)) {
 			return true
 		}
 	}
