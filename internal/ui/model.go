@@ -55,6 +55,7 @@ const (
 	confirmBuild
 	confirmInstall
 	confirmTrust
+	confirmUndo
 )
 
 const everythingUpToDate = "everything is up to date"
@@ -151,15 +152,18 @@ type model struct {
 	loadInfo bool
 	loadDeps bool
 
-	input          textinput.Model
-	prompt         promptKind
-	confirm        confirmKind
-	confirmAt      string
-	confirmVersion string // safe version chosen from an advisory
-	confirmDeps    []string
-	confirmTargets []manager.Manager
-	confirmSkipped []string // managers left out of A because their update listing failed
-	confirmInstall []step   // install waiting for confirmation
+	input           textinput.Model
+	prompt          promptKind
+	confirm         confirmKind
+	confirmAt       string
+	confirmVersion  string // safe version chosen from an advisory
+	confirmDeps     []string
+	confirmTargets  []manager.Manager
+	confirmSkipped  []string // managers left out of A because their update listing failed
+	confirmInstall  []step   // install waiting for confirmation
+	confirmSnapshot *manager.Snapshot
+	confirmUndo     []step
+	confirmChanged  []string
 
 	searchQuery string
 	search      searchState

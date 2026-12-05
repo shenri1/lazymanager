@@ -36,6 +36,7 @@ const (
 	actUpgrade
 	actUpgradeAll
 	actUpgradeEverything
+	actUndo
 	actInfo
 )
 
@@ -66,6 +67,7 @@ var actionByName = map[string]action{
 	"upgrade":            actUpgrade,
 	"upgrade_all":        actUpgradeAll,
 	"upgrade_everything": actUpgradeEverything,
+	"undo":               actUndo,
 	"info":               actInfo,
 }
 
@@ -169,6 +171,7 @@ func helpText(k keymap) string {
 		{k.keysLabel(actUpgrade), "upgrade selected package or update"},
 		{k.keysLabel(actUpgradeAll), "upgrade all"},
 		{k.keysLabel(actUpgradeEverything), "upgrade everything"},
+		{k.keysLabel(actUndo), "undo last project operation"},
 		{k.keysLabel(actRefresh), "refresh packages and updates"},
 		{k.keysLabel(actInfo), "load info"},
 		{k.keysLabel(actCommandLog), "command log"},

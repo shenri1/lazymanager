@@ -61,8 +61,10 @@ type runIdleMsg struct {
 // step is one command in a mutation. A mutation normally has a single step;
 // A runs one step per manager.
 type step struct {
-	mgr manager.Manager
-	cmd *exec.Cmd
+	mgr      manager.Manager
+	cmd      *exec.Cmd
+	snapshot bool // save the project state before running
+	pipCheck bool // run "pip check" after a successful pip mutation
 }
 
 type sudoCachedMsg struct {
@@ -77,6 +79,16 @@ type sudoAuthMsg struct {
 // upgrade-all. It refuses to start while another mutation is in flight and
 // checks sudo credentials before opening the password modal.
 func (m *model) startMutation(label string, steps []step) tea.Cmd {
+	return m.startMutationMode(label, steps, true)
+}
+
+// startUndo runs an undo plan without taking a new snapshot, which would
+// replace the state being restored.
+func (m *model) startUndo(label string, steps []step) tea.Cmd {
+	return m.startMutationMode(label, steps, false)
+}
+
+func (m *model) startMutationMode(label string, steps []step, snapshot bool) tea.Cmd {
 	if m.running || m.checkingSudo {
 		busy := m.runLabel
 		if m.checkingSudo {
@@ -89,6 +101,14 @@ func (m *model) startMutation(label string, steps []step) tea.Cmd {
 	}
 	if len(steps) == 0 {
 		return nil
+	}
+	if snapshot {
+		for i := range steps {
+			if manager.RollbackSupported(steps[i].mgr) {
+				steps[i].snapshot = true
+				steps[i].pipCheck = steps[i].mgr.Name == "pip"
+			}
+		}
 	}
 	needsSudo := false
 	for _, s := range steps {
@@ -169,8 +189,18 @@ func (m *model) beginRun(label string, steps []step) tea.Cmd {
 		defer close(ch)
 		var firstErr error
 		for _, s := range steps {
+			var snap *manager.Snapshot
+			var err error
+			if s.snapshot {
+				snap, err = manager.SnapshotBefore(s.mgr, label)
+				if err != nil {
+					ch <- runMsg{text: "rollback snapshot: " + err.Error()}
+				}
+			}
 			started := time.Now()
-			err := streamStep(s.cmd, ch)
+			if err == nil {
+				err = streamStep(s.cmd, ch)
+			}
 			entry := history.Entry{
 				Time:     started,
 				Manager:  s.mgr.Name,
@@ -185,6 +215,20 @@ func (m *model) beginRun(label string, steps []step) tea.Cmd {
 				if _, ok := err.(*exec.ExitError); !ok {
 					// Start/pipe failures have no command output, so show why.
 					ch <- runMsg{text: err.Error()}
+				}
+			}
+			if err == nil && snap != nil {
+				if rerr := manager.RecordSnapshot(snap); rerr != nil {
+					ch <- runMsg{text: "rollback: could not record state: " + rerr.Error()}
+				}
+			}
+			if err == nil && s.pipCheck {
+				if check := s.mgr.PipCheckCmd(); check != nil {
+					ch <- runMsg{text: ""}
+					ch <- runMsg{text: "$ " + commandLine(check)}
+					if cerr := streamStep(check, ch); cerr != nil {
+						ch <- runMsg{text: "warning: pip check reports dependency conflicts (see above)"}
+					}
 				}
 			}
 			ch <- runMsg{command: &entry}

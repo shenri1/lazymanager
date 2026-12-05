@@ -102,6 +102,7 @@ var actionOrder = []string{
 	"upgrade",
 	"upgrade_all",
 	"upgrade_everything",
+	"undo",
 	"info",
 }
 
@@ -132,6 +133,7 @@ var defaultBindings = map[string]KeyList{
 	"upgrade":            {"u"},
 	"upgrade_all":        {"U"},
 	"upgrade_everything": {"A"},
+	"undo":               {"z"},
 	"info":               {"enter"},
 }
 
@@ -410,6 +412,7 @@ remove = "d"
 upgrade = "u"
 upgrade_all = "U"
 upgrade_everything = "A"
+undo = "z"
 info = "enter"
 
 [managers]
