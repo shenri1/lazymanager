@@ -787,6 +787,8 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.confirmTargets = targets
 		m.confirmSkipped = skipped
 		return m, nil
+	case actUndo:
+		return m.prepareUndo()
 	case actRefresh:
 		m.status = "refreshing…"
 		m.statusErr = false
@@ -817,7 +819,7 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // needs a trusted project directory.
 func commandAction(a action) bool {
 	switch a {
-	case actRefresh, actSearch, actInstall, actRemove, actUpgrade, actUpgradeAll, actInfo:
+	case actRefresh, actSearch, actInstall, actRemove, actUpgrade, actUpgradeAll, actUndo, actInfo:
 		return true
 	}
 	return false
@@ -887,6 +889,9 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 			m.confirmDeps = nil
 			m.confirmTargets = nil
 			m.confirmInstall = nil
+			m.confirmSnapshot = nil
+			m.confirmUndo = nil
+			m.confirmChanged = nil
 			m.status = "cancelled"
 		}
 		return m, nil
@@ -905,6 +910,42 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 		m.statusErr = false
 		m.statusWarn = false
 		return m, m.managerChanged()
+	}
+	if kind == confirmUndo {
+		snap := m.confirmSnapshot
+		steps := m.confirmUndo
+		m.confirmSnapshot = nil
+		m.confirmUndo = nil
+		m.confirmChanged = nil
+		if snap == nil {
+			return m, nil
+		}
+		if m.running || m.checkingSudo {
+			m.status = "busy: a command is still running"
+			m.statusErr = true
+			m.statusWarn = false
+			return m, nil
+		}
+		if err := snap.Restore(); err != nil {
+			m.status = "undo: " + err.Error()
+			m.statusErr = true
+			m.statusWarn = false
+			return m, nil
+		}
+		if len(steps) == 0 {
+			m.status = "undo " + snap.Operation + ": files restored"
+			m.statusErr = false
+			m.statusWarn = false
+			m.setDetails("Details: undo "+manager.Sanitize(snap.Operation),
+				"Restored files from the snapshot.\n\nInstall scripts already executed are not undone.")
+			return m, nil
+		}
+		cmd := m.startUndo("undo "+snap.Operation, steps)
+		if m.running {
+			m.runLines = append(m.runLines, "", m.styles.warn.Render("note: install scripts already executed are not undone."))
+			m.renderRun()
+		}
+		return m, cmd
 	}
 	version := m.confirmVersion
 	m.confirmVersion = ""

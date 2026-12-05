@@ -56,6 +56,7 @@ Project commands are only run after the directory is trusted. Selecting an untru
 | `u` | Upgrades the selected package or update (confirmation required) |
 | `U` | Upgrades all packages (confirmation required) |
 | `A` | Upgrades everything: all system managers with pending updates |
+| `z` | Undoes the last project operation (confirmation required) |
 | `r` | Reloads packages and updates for the current manager |
 | `enter` | Loads package or update details |
 | `?` | Shows help |
@@ -102,6 +103,18 @@ pip has no native "upgrade all": `U` upgrades the packages listed in the Updates
 
 Other managers remain available for all their supported operations but display a message indicating that update listing is unsupported.
 
+## Rollback
+
+Before every install, remove or upgrade on a project manager, lazymanager saves a copy of that directory's manifest and lockfiles under the user cache directory (`~/.cache/lazymanager/rollback/<hash of the directory>/` on Linux). Only the last operation is kept per directory. The JSON metadata records the operation, its time and the SHA-256 of the files after the operation.
+
+Press `z` to undo the last operation of the selected project manager. A confirmation shows the files that will be restored, any files created by the operation that will be removed, a warning when a manifest or lockfile changed since the operation, and the exact synchronization command: `npm ci`, `pnpm install --frozen-lockfile`, `yarn install --frozen-lockfile`, `bun install --frozen-lockfile`, `uv sync`, `poetry install`, `cargo fetch`, `go mod download`, `composer install` or `bundle install`. Undo respects the trust mechanism and never runs project commands for an untrusted directory.
+
+`pip` has no lockfile, so its installed versions are saved with `pip freeze`. Undoing a pip operation restores the previous pinned versions and uninstalls packages added by the operation. After a successful pip install or upgrade, `pip check` runs automatically and any dependency conflict is shown in Details.
+
+Rollback does not undo install scripts that already ran. If a malicious package ran code, rotate tokens and credentials separately.
+
+System managers are out of scope.
+
 ## Security Checks
 
 When `[security] enabled = true` (the default), lazymanager queries [OSV.dev](https://osv.dev) for every installed package and every dependency found in the project's lockfile. This includes indirect dependencies that the Packages panel does not list. Supported lockfiles are `package-lock.json`/`npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `poetry.lock`, `uv.lock`, `Cargo.lock`, `composer.lock`, `Gemfile.lock`, `go.sum` and `go.mod`.
@@ -140,6 +153,7 @@ When a `pnpm`, `yarn`, or `bun` lockfile is detected, `npm` is not offered.
 ├── internal
 │   ├── manager
 │   │   ├── manager.go
+│   │   ├── rollback.go
 │   │   ├── scan.go
 │   │   ├── table.go
 │   │   ├── parse.go
@@ -154,6 +168,7 @@ When a `pnpm`, `yarn`, or `bun` lockfile is detected, `npm` is not offered.
 │       ├── mouse.go
 │       ├── view.go
 │       ├── run.go
+│       ├── undo.go
 │       └── ui_test.go
 ├── go.mod
 └── go.sum

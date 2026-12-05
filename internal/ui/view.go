@@ -541,6 +541,8 @@ func (m model) statusBar() string {
 			text = "Install " + m.confirmAt + "?"
 		case confirmTrust:
 			text = "Trust project " + m.confirmAt + "? Project commands may run code from there"
+		case confirmUndo:
+			text = m.undoStatus()
 		}
 		if cmd := m.confirmCommand(); cmd != "" {
 			text += " $ " + cmd
@@ -563,9 +565,9 @@ func (m model) statusBar() string {
 	var hints string
 	switch m.focus {
 	case focusManagers:
-		hints = fmt.Sprintf("%s move · %s tab · %s search · %s global search · %s install · %s upgrade everything · %s refresh · %s focus · %s help · %s quit",
+		hints = fmt.Sprintf("%s move · %s tab · %s search · %s global search · %s install · %s upgrade everything · %s undo · %s refresh · %s focus · %s help · %s quit",
 			k.hint(actUp, actDown), k.hint(actPrevTab, actNextTab), k.label(actSearch), k.label(actSearchGlobal), k.label(actInstall),
-			k.label(actUpgradeEverything), k.label(actRefresh), k.label(actNextPanel), k.label(actHelp), k.label(actQuit))
+			k.label(actUpgradeEverything), k.label(actUndo), k.label(actRefresh), k.label(actNextPanel), k.label(actHelp), k.label(actQuit))
 	case focusPackages:
 		if mgr, ok := m.currentManager(); ok && len(mgr.Build) > 0 {
 			hints = fmt.Sprintf("%s move · %s filter · %s info · %s install deps · %s build+install · %s refresh",
@@ -573,9 +575,9 @@ func (m model) statusBar() string {
 				k.label(actInstall), k.label(actUpgrade), k.label(actRefresh))
 			break
 		}
-		hints = fmt.Sprintf("%s move · %s filter · %s info · %s install · %s remove · %s upgrade · %s upgrade-all",
+		hints = fmt.Sprintf("%s move · %s filter · %s info · %s install · %s remove · %s upgrade · %s upgrade-all · %s undo",
 			k.hint(actUp, actDown), k.label(actFilter), k.label(actInfo), k.label(actInstall),
-			k.label(actRemove), k.label(actUpgrade), k.label(actUpgradeAll))
+			k.label(actRemove), k.label(actUpgrade), k.label(actUpgradeAll), k.label(actUndo))
 	case focusUpdates:
 		hints = fmt.Sprintf("%s move · %s info · %s upgrade · %s upgrade-all · %s upgrade everything · %s refresh · %s focus",
 			k.hint(actUp, actDown), k.label(actInfo), k.label(actUpgrade), k.label(actUpgradeAll),
@@ -636,6 +638,21 @@ func (m model) confirmCommand() string {
 		var first string
 		n := 0
 		for _, s := range m.confirmInstall {
+			if cmd := commandLine(s.cmd); cmd != "" {
+				if first == "" {
+					first = cmd
+				}
+				n++
+			}
+		}
+		if n > 1 {
+			return fmt.Sprintf("%s (+%d more)", first, n-1)
+		}
+		return first
+	case confirmUndo:
+		var first string
+		n := 0
+		for _, s := range m.confirmUndo {
 			if cmd := commandLine(s.cmd); cmd != "" {
 				if first == "" {
 					first = cmd
