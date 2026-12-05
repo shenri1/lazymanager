@@ -98,12 +98,15 @@ func (m model) View() string {
 	}
 
 	mgrBody := m.managerLines(innerLeft, l.mgrH-3)
-	mgrTitle := m.styles.titleWith(m.styles.icons.managers, "Managers")
-	mgrPanel := m.renderPanel(mgrTitle, mgrBody, l.leftW, l.mgrH, m.focus == focusManagers, false, "", m.styles.title)
+	mgrTitle := m.styles.titleWith(m.styles.icons.managers, m.tabsTitle())
+	mgrPanel := m.renderPanel(mgrTitle, mgrBody, l.leftW, l.mgrH, m.focus == focusManagers, m.scanning, m.spin.View(), m.styles.base)
 
 	pkgTitle := "Packages"
+	if mgr, ok := m.currentManager(); ok {
+		pkgTitle += " — " + m.managerLabel(mgr)
+	}
 	if m.filter != "" {
-		pkgTitle = "Packages /" + m.filter
+		pkgTitle += " /" + m.filter
 	}
 	pkgTitle = m.styles.titleWith(m.styles.icons.packages, pkgTitle)
 	pkgBody := m.packageLines(innerLeft, l.pkgH-3)
@@ -138,9 +141,65 @@ func (m model) View() string {
 	return m.styles.paintScreen(lipgloss.JoinVertical(lipgloss.Left, body, m.statusBar()))
 }
 
+func (m model) tabLabels() (system, project string, showProject bool) {
+	system, project = "System", "Project"
+	if m.mgrTab == tabSystem {
+		system = "[System]"
+	} else {
+		project = "[Project]"
+	}
+	return system, project, m.projectTabVisible()
+}
+
+func (m model) tabsTitle() string {
+	system, project, showProject := m.tabLabels()
+	style := func(label string, active bool) string {
+		if active {
+			return m.styles.title.Render(label)
+		}
+		return m.styles.dim.Render(label)
+	}
+	title := style(system, m.mgrTab == tabSystem)
+	if !showProject {
+		return title
+	}
+	return title + m.styles.dim.Render(" │ ") + style(project, m.mgrTab == tabProject)
+}
+
+// tabAt maps a click on the Managers panel title to a tab name.
+func (m model) tabAt(x, y int) (managerTab, bool) {
+	if m.width <= 0 || m.height <= 0 || m.tooSmall() || y != 1 {
+		return tabSystem, false
+	}
+	l := m.layout()
+	if x < 1 || x >= l.leftW-1 {
+		return tabSystem, false
+	}
+	pos := 1
+	if icon := m.styles.icons.managers; icon != "" {
+		pos += ansi.StringWidth(icon) + 1
+	}
+	system, project, showProject := m.tabLabels()
+	if x >= pos && x < pos+ansi.StringWidth(system) {
+		return tabSystem, true
+	}
+	pos += ansi.StringWidth(system)
+	if !showProject {
+		return tabSystem, false
+	}
+	pos += ansi.StringWidth(" │ ")
+	if x >= pos && x < pos+ansi.StringWidth(project) {
+		return tabProject, true
+	}
+	return tabSystem, false
+}
+
 func (m model) managerLines(w, visible int) []string {
 	if len(m.managers) == 0 {
-		return []string{m.styles.dim.Render(fit("no package managers detected", w))}
+		if m.scanning {
+			return []string{m.styles.dim.Render(fit("scanning project…", w))}
+		}
+		return []string{m.styles.dim.Render(fit(m.emptyManagersText(), w))}
 	}
 	if visible < 1 {
 		return nil
@@ -151,23 +210,45 @@ func (m model) managerLines(w, visible int) []string {
 	for i := start; i < end; i++ {
 		lines = append(lines, m.managerLine(m.managers[i], i == m.mCursor, w))
 	}
+	if m.mgrTab == tabProject && m.scanDone {
+		for _, notice := range m.projectNotices {
+			if len(lines) >= visible {
+				break
+			}
+			lines = append(lines, m.styles.dim.Render(fit("! "+notice, w)))
+		}
+	}
 	return lines
 }
 
-// managerLine renders one manager with its cached security and pending-update
-// badges, e.g. "npm (project)  2!  14↑". The security badge is red.
+// managerLine renders one manager with its directory, cached security and
+// pending-update badges, e.g. "npm  web/  2!  14↑". The security badge is red.
 func (m model) managerLine(mgr manager.Manager, selected bool, w int) string {
 	focused := m.focus == focusManagers
+	key := mgr.Key()
 	text := mgr.Name
-	if mgr.Kind == "project" {
+	if m.mgrTab == tabProject {
+		dir := m.managerDirLabel(mgr)
+		if dir != "" {
+			text += "  " + dir
+		}
+		if note := m.managerNote(mgr); note != "" {
+			text += "  " + note
+		}
+	} else if mgr.Kind == "project" {
 		text += " (project)"
 	}
-	if mgr.Note != "" {
-		text += " [" + mgr.Note + "]"
+	if mgr.Missing {
+		text += "  not installed"
+		if selected {
+			row := m.styles.icons.pointer + " " + text
+			return m.styles.selection(focused).Render(padRight(fit(row, w), w))
+		}
+		return "  " + m.styles.dim.Render(fit(text, maxInt(0, w-2)))
 	}
-	pkgs, known := m.updatesCache[mgr.Name]
+	pkgs, known := m.updatesCache[key]
 	n := len(pkgs)
-	malicious, vulnerable := m.secReports[mgr.Name].Counts()
+	malicious, vulnerable := m.secReports[key].Counts()
 
 	var plain, styled []string
 	if count := malicious + vulnerable; count > 0 {
@@ -180,7 +261,7 @@ func (m model) managerLine(mgr manager.Manager, selected bool, w int) string {
 		styled = append(styled, style.Render(badge))
 	}
 	switch {
-	case m.updatesFailed[mgr.Name] != "":
+	case m.updatesFailed[key] != "":
 		plain = append(plain, m.styles.icons.failure)
 		styled = append(styled, m.styles.err.Render(m.styles.icons.failure))
 	case known && n > 0:
@@ -208,9 +289,9 @@ func (m model) managerLine(mgr manager.Manager, selected bool, w int) string {
 	return "  " + text + "  " + strings.Join(styled, "  ")
 }
 
-func (m model) packageMarker(managerName, name string) string {
-	advisory, ok := m.secReports[managerName].Worst(name)
-	if !ok || m.hasUpdate(managerName, name) {
+func (m model) packageMarker(managerKey, name string) string {
+	advisory, ok := m.secReports[managerKey].Worst(name)
+	if !ok || m.hasUpdate(managerKey, name) {
 		return ""
 	}
 	switch advisory.Rank() {
@@ -223,8 +304,8 @@ func (m model) packageMarker(managerName, name string) string {
 	}
 }
 
-func (m model) updateMarker(managerName string, pkg manager.Package) string {
-	if advisory, ok := m.secReports[managerName].Worst(pkg.Name); ok {
+func (m model) updateMarker(managerKey string, pkg manager.Package) string {
+	if advisory, ok := m.secReports[managerKey].Worst(pkg.Name); ok {
 		switch advisory.Rank() {
 		case 0:
 			return m.styles.malicious.Render("!!") + " "
@@ -234,7 +315,7 @@ func (m model) updateMarker(managerName string, pkg manager.Package) string {
 			return m.styles.warn.Render("!") + " "
 		}
 	}
-	if m.secRecent[managerName][pkg.Name] == pkg.Version {
+	if m.secRecent[managerKey][pkg.Name] == pkg.Version {
 		return m.styles.dim.Render("⏳") + " "
 	}
 	return ""
@@ -255,13 +336,13 @@ func (m model) packageLines(w, visible int) []string {
 	end := minInt(start+visible, len(m.filtered))
 	var lines []string
 	focused := m.focus == focusPackages
-	mgrName := ""
+	mgrKey := ""
 	if mgr, ok := m.currentManager(); ok {
-		mgrName = mgr.Name
+		mgrKey = mgr.Key()
 	}
 	for i := start; i < end; i++ {
 		pkg := m.filtered[i]
-		text := m.packageMarker(mgrName, pkg.Name) + pkg.Name
+		text := m.packageMarker(mgrKey, pkg.Name) + pkg.Name
 		if pkg.Version != "" {
 			text += "  " + pkg.Version
 		}
@@ -275,11 +356,12 @@ func (m model) updatesTitle() (string, lipgloss.Style) {
 	if !ok || len(mgr.Outdated) == 0 {
 		return "Updates", m.styles.title
 	}
+	ctx := m.managerLabel(mgr)
 	if m.loadUpdates || m.updatesErr != "" {
-		return "Updates", m.styles.title
+		return "Updates — " + ctx, m.styles.title
 	}
 	n := len(m.updates)
-	title := fmt.Sprintf("Updates (%d)", n)
+	title := fmt.Sprintf("Updates (%d) — %s", n, ctx)
 	if n >= m.cfg.Managers.ManyUpdatesThreshold {
 		title += " " + m.styles.icons.warning
 		return title, m.styles.warnTitle
@@ -313,7 +395,7 @@ func (m model) updateLines(w, visible int) []string {
 	var lines []string
 	for i := start; i < end; i++ {
 		pkg := m.updates[i]
-		text := m.updateMarker(mgr.Name, pkg) + pkg.Name
+		text := m.updateMarker(mgr.Key(), pkg) + pkg.Name
 		if pkg.Version != "" {
 			text += "  " + pkg.Version
 		}
@@ -355,7 +437,7 @@ func (m model) securityDetails(name string) string {
 	if !ok {
 		return ""
 	}
-	finding, ok := m.secReports[mgr.Name].For(name)
+	finding, ok := m.secReports[mgr.Key()].For(name)
 	if !ok {
 		return ""
 	}
@@ -457,6 +539,8 @@ func (m model) statusBar() string {
 			text = "Upgrade everything? " + upgradeSummary(m.confirmTargets, m.updatesCache, m.confirmSkipped)
 		case confirmInstall:
 			text = "Install " + m.confirmAt + "?"
+		case confirmTrust:
+			text = "Trust project " + m.confirmAt + "? Project commands may run code from there"
 		}
 		if cmd := m.confirmCommand(); cmd != "" {
 			text += " $ " + cmd
@@ -479,9 +563,9 @@ func (m model) statusBar() string {
 	var hints string
 	switch m.focus {
 	case focusManagers:
-		hints = fmt.Sprintf("%s move · %s search · %s global search · %s install · %s upgrade everything · %s refresh · %s focus · %s help · %s quit",
-			k.hint(actUp, actDown), k.label(actSearch), k.label(actSearchGlobal), k.label(actInstall), k.label(actUpgradeEverything),
-			k.label(actRefresh), k.label(actNextPanel), k.label(actHelp), k.label(actQuit))
+		hints = fmt.Sprintf("%s move · %s tab · %s search · %s global search · %s install · %s upgrade everything · %s refresh · %s focus · %s help · %s quit",
+			k.hint(actUp, actDown), k.hint(actPrevTab, actNextTab), k.label(actSearch), k.label(actSearchGlobal), k.label(actInstall),
+			k.label(actUpgradeEverything), k.label(actRefresh), k.label(actNextPanel), k.label(actHelp), k.label(actQuit))
 	case focusPackages:
 		if mgr, ok := m.currentManager(); ok && len(mgr.Build) > 0 {
 			hints = fmt.Sprintf("%s move · %s filter · %s info · %s install deps · %s build+install · %s refresh",
@@ -521,7 +605,7 @@ func (m model) confirmCommand() string {
 		}
 	case confirmUpgradeAll:
 		if mgr, ok := m.currentManager(); ok {
-			if argv := mgr.UpgradeAllArgv(m.updatesCache[mgr.Name]); len(argv) > 0 {
+			if argv := mgr.UpgradeAllArgv(m.updatesCache[mgr.Key()]); len(argv) > 0 {
 				return commandLine(mgr.Cmd(true, argv))
 			}
 		}

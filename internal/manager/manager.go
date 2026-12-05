@@ -51,13 +51,23 @@ type Manager struct {
 	// Requires lists extra binaries that must be available in addition to Bin.
 	Requires []string
 
-	Dir  string // project kind: directory the commands run in
-	Note string // shown next to the name, e.g. "system python"
+	Dir     string // project kind: directory the commands run in
+	Note    string // shown next to the name, e.g. "system python"
+	Missing bool   // project manager detected but its binary is not installed
 }
 
 type Package struct {
 	Name    string
 	Version string
+}
+
+// Key identifies one manager instance. Project managers are unique per
+// directory, so the same manager can appear more than once in a monorepo.
+func (m Manager) Key() string {
+	if m.Dir == "" {
+		return m.Name
+	}
+	return m.Name + "\x00" + m.Dir
 }
 
 // lookPath is a variable so tests can stub executable discovery.

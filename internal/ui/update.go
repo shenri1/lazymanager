@@ -22,17 +22,57 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case spinner.TickMsg:
 		var cmd tea.Cmd
 		m.spin, cmd = m.spin.Update(msg)
-		if m.loadPkgs || m.loadInfo || m.loadUpdates || m.running || m.search.loading {
+		if m.scanning || m.loadPkgs || m.loadInfo || m.loadUpdates || m.running || m.search.loading {
 			return m, cmd
 		}
 		m.spinning = false
 		return m, nil
 
+	case projectScanMsg:
+		m.scanning = false
+		m.scanDone = true
+		m.projectNotices = msg.notices
+		if msg.err != nil {
+			m.status = "project scan: " + firstLine(msg.err.Error())
+			m.statusErr = false
+			m.statusWarn = true
+		} else if msg.truncated && m.status == "" {
+			m.status = "project scan stopped at the scan limit"
+			m.statusErr = false
+			m.statusWarn = true
+		}
+		if len(msg.managers) > 0 {
+			m.projectManagers = mergeProjectManagers(m.projectManagers, msg.managers)
+		}
+		if m.startAuto && !m.tabChosen && len(m.projectManagers) > 0 && m.mgrTab != tabProject {
+			return m, m.setTab(tabProject)
+		}
+		if m.mgrTab != tabProject {
+			return m, nil
+		}
+		var selected string
+		if mgr, ok := m.currentManager(); ok {
+			selected = mgr.Key()
+		}
+		m.managers = m.projectManagers
+		idx, found := 0, false
+		for i, mgr := range m.managers {
+			if mgr.Key() == selected {
+				idx, found = i, true
+				break
+			}
+		}
+		m.mCursor = clamp(idx, 0, maxInt(0, len(m.managers)-1))
+		if !found && len(m.managers) > 0 {
+			return m, m.managerChanged()
+		}
+		return m, nil
+
 	case packagesMsg:
 		mgr, ok := m.currentManager()
-		current := ok && msg.manager == mgr.Name
+		current := ok && msg.key == mgr.Key()
 		if msg.err == nil && (!current || msg.seq == m.pkgSeq) {
-			m.setInstalled(msg.manager, msg.pkgs)
+			m.setInstalled(msg.key, msg.pkgs)
 		}
 		if !current || msg.seq != m.pkgSeq {
 			return m, nil // another manager, or superseded by a newer request
@@ -69,7 +109,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case updatesMsg:
-		if msg.seq != m.updSeq[msg.manager] {
+		key := msg.key
+		if key == "" {
+			key = msg.manager
+		}
+		if msg.seq != m.updSeq[key] {
 			return m, nil // superseded by a newer request for this manager
 		}
 		if m.updatesCache == nil {
@@ -82,14 +126,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.updatesFailed = make(map[string]string)
 		}
 		if msg.err == nil {
-			msg.pkgs = m.sortUpdates(msg.manager, msg.pkgs)
-			m.updatesCache[msg.manager] = msg.pkgs
-			delete(m.updatesFailed, msg.manager)
+			msg.pkgs = m.sortUpdates(key, msg.pkgs)
+			m.updatesCache[key] = msg.pkgs
+			delete(m.updatesFailed, key)
 		} else {
-			m.updatesFailed[msg.manager] = firstLine(msg.err.Error())
+			m.updatesFailed[key] = firstLine(msg.err.Error())
 		}
 		mgr, ok := m.currentManager()
-		if !ok || msg.manager != mgr.Name {
+		if !ok || key != mgr.Key() {
 			return m, nil
 		}
 		m.loadUpdates = false
@@ -116,9 +160,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.updatesErr = ""
-		malicious, vulnerable := m.secReports[msg.manager].Counts()
-		if len(msg.pkgs) >= m.cfg.Managers.ManyUpdatesThreshold && malicious+vulnerable == 0 && !m.updateWarned[msg.manager] {
-			m.updateWarned[msg.manager] = true
+		malicious, vulnerable := m.secReports[key].Counts()
+		if len(msg.pkgs) >= m.cfg.Managers.ManyUpdatesThreshold && malicious+vulnerable == 0 && !m.updateWarned[key] {
+			m.updateWarned[key] = true
 			m.status = fmt.Sprintf("%s: %d updates pending — press %s to upgrade all", msg.manager, len(msg.pkgs), m.keys.label(actUpgradeAll))
 			m.statusErr = false
 			m.statusWarn = true
@@ -126,7 +170,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.securityScan(mgr, m.updates)
 
 	case securityMsg:
-		if msg.seq != m.secSeq[msg.manager] {
+		if msg.seq != m.secSeq[msg.key] {
 			return m, nil // superseded by a newer check
 		}
 		if m.secReports == nil {
@@ -136,23 +180,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.secRecent = make(map[string]map[string]string)
 		}
 		if msg.err == nil || len(msg.report.Findings) > 0 {
-			m.secReports[msg.manager] = msg.report
+			m.secReports[msg.key] = msg.report
 		}
 		if msg.recent != nil {
-			m.secRecent[msg.manager] = msg.recent
+			m.secRecent[msg.key] = msg.recent
 		}
-		if cached, ok := m.updatesCache[msg.manager]; ok {
-			m.updatesCache[msg.manager] = m.sortUpdates(msg.manager, cached)
+		if cached, ok := m.updatesCache[msg.key]; ok {
+			m.updatesCache[msg.key] = m.sortUpdates(msg.key, cached)
 		}
 		mgr, ok := m.currentManager()
-		if !ok || mgr.Name != msg.manager {
+		if !ok || mgr.Key() != msg.key {
 			return m, nil
 		}
 		selectedUpdate := ""
 		if u, ok := m.currentUpdate(); ok {
 			selectedUpdate = u.Name
 		}
-		m.updates = m.sortUpdates(msg.manager, m.updates)
+		m.updates = m.sortUpdates(msg.key, m.updates)
 		if selectedUpdate != "" {
 			for i, u := range m.updates {
 				if u.Name == selectedUpdate {
@@ -174,7 +218,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
-		malicious, vulnerable := m.secReports[msg.manager].Counts()
+		malicious, vulnerable := m.secReports[msg.key].Counts()
 		if !m.running && !m.statusErr {
 			switch {
 			case malicious > 0 || vulnerable > 0:
@@ -193,7 +237,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case missingDepsMsg:
 		mgr, ok := m.currentManager()
-		if !ok || msg.manager != mgr.Name {
+		if !ok || msg.key != mgr.Key() {
 			m.loadDeps = false
 			return m, nil // the selected manager changed
 		}
@@ -264,7 +308,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case installedMsg:
 		if msg.err == nil {
-			m.setInstalled(msg.manager, msg.pkgs)
+			m.setInstalled(msg.key, msg.pkgs)
 		}
 		return m, nil
 
@@ -532,7 +576,14 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 
-	switch m.keys.action(key) {
+	a := m.keys.action(key)
+	if commandAction(a) && (a != actInfo || m.focus != focusDetails) {
+		if mgr, ok := m.currentManager(); ok && !m.canRun(mgr) {
+			m.blockManager(mgr)
+			return m, nil
+		}
+	}
+	switch a {
 	case actQuit:
 		return m.requestQuit()
 	case actHelp:
@@ -545,6 +596,10 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.focus = (m.focus + 1) % 4
 	case actPrevPanel:
 		m.focus = (m.focus + 3) % 4
+	case actNextTab:
+		return m, m.switchTab(1)
+	case actPrevTab:
+		return m, m.switchTab(-1)
 	case actFocusManagers:
 		m.focus = focusManagers
 	case actFocusPackages:
@@ -698,12 +753,12 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case actUpgradeAll:
 		mgr, ok := m.currentManager()
-		if ok && mgr.UpgradeOutdated && len(m.updatesCache[mgr.Name]) == 0 {
+		if ok && mgr.UpgradeOutdated && len(m.updatesCache[mgr.Key()]) == 0 {
 			m.status = "no pending updates to upgrade"
 			m.statusErr = false
 			return m, nil
 		}
-		if !ok || len(mgr.UpgradeAllArgv(m.updatesCache[mgr.Name])) == 0 {
+		if !ok || len(mgr.UpgradeAllArgv(m.updatesCache[mgr.Key()])) == 0 {
 			m.status = "upgrade all is not supported"
 			m.statusErr = true
 			return m, nil
@@ -711,7 +766,7 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.confirm = confirmUpgradeAll
 		return m, nil
 	case actUpgradeEverything:
-		targets, pending, skipped := upgradeTargets(m.managers, m.updatesCache, m.updatesFailed)
+		targets, pending, skipped := upgradeTargets(m.systemManagers, m.updatesCache, m.updatesFailed)
 		if len(pending) > 0 {
 			m.status = "still checking updates for " + strings.Join(pending, ", ") + "…"
 			return m, nil
@@ -758,10 +813,20 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// commandAction reports whether an action can run a manager command and thus
+// needs a trusted project directory.
+func commandAction(a action) bool {
+	switch a {
+	case actRefresh, actSearch, actInstall, actRemove, actUpgrade, actUpgradeAll, actInfo:
+		return true
+	}
+	return false
+}
+
 // safeUpgrade proposes the fixed version from an advisory, or removal for a
 // malicious package without a fix. It returns false when the package is clean.
 func (m *model) safeUpgrade(mgr manager.Manager, pkg manager.Package) (bool, tea.Cmd) {
-	finding, ok := m.secReports[mgr.Name].For(pkg.Name)
+	finding, ok := m.secReports[mgr.Key()].For(pkg.Name)
 	if !ok {
 		return false, nil
 	}
@@ -827,6 +892,20 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.confirm = confirmNone
+	if kind == confirmTrust {
+		dir := m.confirmAt
+		m.confirmAt = ""
+		if err := manager.Trust(dir); err != nil {
+			m.status = "could not save trust: " + err.Error()
+			m.statusErr = true
+			m.statusWarn = false
+			return m, nil
+		}
+		m.status = "trusted " + dir
+		m.statusErr = false
+		m.statusWarn = false
+		return m, m.managerChanged()
+	}
 	version := m.confirmVersion
 	m.confirmVersion = ""
 	deps := m.confirmDeps
@@ -863,7 +942,7 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 		label := "upgrade " + m.confirmAt
 		return m, m.startMutation(label, []step{{mgr: mgr, cmd: mgr.Cmd(true, mgr.Upgrade, m.confirmAt)}})
 	case confirmUpgradeAll:
-		argv := mgr.UpgradeAllArgv(m.updatesCache[mgr.Name])
+		argv := mgr.UpgradeAllArgv(m.updatesCache[mgr.Key()])
 		if len(argv) == 0 {
 			return m, nil
 		}

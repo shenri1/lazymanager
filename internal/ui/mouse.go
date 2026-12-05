@@ -83,6 +83,14 @@ func (m model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if msg.Button != tea.MouseButtonLeft {
 		return m, nil
 	}
+	if tab, ok := m.tabAt(msg.X, msg.Y); ok {
+		m.focus = focusManagers
+		if tab == m.mgrTab {
+			return m, nil
+		}
+		m.tabChosen = true
+		return m, m.setTab(tab)
+	}
 	panel, row, ok := m.panelAt(msg.X, msg.Y)
 	if !ok {
 		return m, nil

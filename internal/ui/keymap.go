@@ -22,6 +22,8 @@ const (
 	actBottom
 	actNextPanel
 	actPrevPanel
+	actNextTab
+	actPrevTab
 	actFocusManagers
 	actFocusPackages
 	actFocusUpdates
@@ -50,6 +52,8 @@ var actionByName = map[string]action{
 	"bottom":             actBottom,
 	"next_panel":         actNextPanel,
 	"prev_panel":         actPrevPanel,
+	"next_tab":           actNextTab,
+	"prev_tab":           actPrevTab,
 	"focus_managers":     actFocusManagers,
 	"focus_packages":     actFocusPackages,
 	"focus_updates":      actFocusUpdates,
@@ -145,6 +149,8 @@ func helpText(k keymap) string {
 	}{
 		{k.keysLabel(actNextPanel), "next panel"},
 		{k.keysLabel(actPrevPanel), "previous panel"},
+		{k.keysLabel(actNextTab), "next managers tab"},
+		{k.keysLabel(actPrevTab), "previous managers tab"},
 		{k.keysLabel(actFocusManagers), "focus managers"},
 		{k.keysLabel(actFocusPackages), "focus packages"},
 		{k.keysLabel(actFocusUpdates), "focus updates"},
@@ -181,7 +187,7 @@ func helpText(k keymap) string {
 		b.WriteString(line.desc)
 		b.WriteString("\n")
 	}
-	b.WriteString("\n  mouse              click to focus/select, wheel to move/scroll\n")
+	b.WriteString("\n  mouse              click to focus/select/tab, wheel to move/scroll\n")
 	b.WriteString("  esc                cancel prompt / clear filter")
 	return b.String()
 }

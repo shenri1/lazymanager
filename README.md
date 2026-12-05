@@ -23,8 +23,19 @@ go build -o lazymanager .
 ```sh
 lazymanager            # Inspects the current directory
 lazymanager -C ~/proj  # Inspects another directory
+lazymanager --system   # Starts on the System tab
+lazymanager --project  # Starts on the Project tab
+lazymanager --no-project  # Only system managers
 lazymanager --version
 ```
+
+## Managers Tabs
+
+The **Managers** panel has two tabs, **System** and **Project**, each with its own cursor. The Project tab appears when at least one project manager is detected and is selected automatically inside a repository; outside one, lazymanager starts on the System tab. `[` and `]` switch tabs from any panel and move the focus to Managers; clicking a tab name does the same. The `managers.start_tab` config option (`auto`, `system` or `project`) and the `--system`/`--project` flags force the initial tab.
+
+Project detection scans the whole repository in the background (a spinner appears on the tab title). Git repositories are listed with `git ls-files --cached --others --exclude-standard`, so `.gitignore` is respected; outside git a filesystem walk uses a fixed ignore list (`node_modules`, `target`, `.venv`, `vendor` and similar). Depth, file count and time are capped so large monorepos cannot stall the UI. Each pair of manager and directory is one item, for example `npm  web/`, and its commands run in that directory. Managers whose binary is not installed stay visible, dimmed and marked `not installed`, without actions. Source files without a manifest may produce a non-actionable notice such as `python: no manifest (requirements.txt/pyproject.toml) found in tools/`.
+
+Project commands are only run after the directory is trusted. Selecting an untrusted project asks for confirmation; the decision is stored in `~/.config/lazymanager/trusted.json`. Commands are loaded on demand for the selected item, never for every subproject at once.
 
 ## Keybindings
 
@@ -32,10 +43,11 @@ lazymanager --version
 | --- | --- |
 | `tab` / `shift+tab` | Switches the focused panel |
 | `1` `2` `3` `4` / `h` `l` / `←` `→` | Focuses Managers / Packages / Updates / Details |
+| `[` / `]` | Switches the Managers tab (System / Project) |
 | `j` `k` / `↑` `↓` | Moves the selection |
 | `pgup` / `pgdown` | Moves one page in lists / scrolls Details |
 | `g` / `G` | Jumps to the beginning / end |
-| mouse | Click to focus and select; scroll wheel moves the list or scrolls Details |
+| mouse | Click to focus, select or switch tabs; scroll wheel moves the list or scrolls Details |
 | `/` | Filters packages (case-insensitive; `esc` clears the filter) |
 | `s` | Searches the selected manager's registry (or its CLI) |
 | `S` | Searches any supported registry, even outside a project |
@@ -67,7 +79,7 @@ The four panels are arranged as follows: **Managers**, **Packages**, and **Updat
 
 Updates are loaded in the background whenever you switch managers and cached by manager name, making it instantaneous to return to a previously visited manager.
 
-The panel title displays `Updates (N)`. When a manager does not support listing updates, the panel displays `updates not supported for <name>`. When there are no pending updates, a small green "all good" indicator is shown.
+The panel title displays `Updates (N) — <manager> (<dir>)`, so the target project is always visible; Packages uses the same context. When a manager does not support listing updates, the panel displays `updates not supported for <name>`. When there are no pending updates, a small green "all good" indicator is shown.
 
 Starting at 30 pending updates (`manyUpdates`), the title displays a yellow `⚠` warning, and the status bar shows an alert such as:
 
@@ -112,7 +124,7 @@ min_release_age_days = 3
 
 **Project:** `go` (`go.mod`), `makepkg` (`PKGBUILD`), `npm` (`package.json`), `pnpm` (`pnpm-lock.yaml`), `yarn` (`yarn.lock`), `bun` (`bun.lockb` / `bun.lock`), `cargo` (`Cargo.toml`), `uv` (`uv.lock`), `poetry` (`poetry.lock`), `pip` (`requirements.txt` / `pyproject.toml` / `setup.py`, without `uv.lock` or `poetry.lock`), `bundle` (`Gemfile`), `composer` (`composer.json`).
 
-Only package managers whose binaries are available in `PATH` are detected. Project-level managers also require their corresponding detection files in the inspected directory or one of its parents, up to the git repository root or `$HOME`. Their commands run in the directory where the file was found.
+Only package managers whose binaries are available in `PATH` have actions. Project-level managers require their detection files in the inspected directory, one of its parents (up to the git repository root or `$HOME`) or any subdirectory of the repository; managers found without their binary are shown as `not installed`. Their commands run in the directory where the file was found.
 
 `makepkg` is detected by `PKGBUILD` and requires both `makepkg` and `pacman`. Dependencies come from `.SRCINFO`; `makepkg --printsrcinfo` is used only for trusted projects. `i` installs missing dependencies and `u` builds and installs the package with `makepkg -si` (which calls `sudo` itself, so `makepkg` is never run through `sudo`).
 
@@ -128,6 +140,7 @@ When a `pnpm`, `yarn`, or `bun` lockfile is detected, `npm` is not offered.
 ├── internal
 │   ├── manager
 │   │   ├── manager.go
+│   │   ├── scan.go
 │   │   ├── table.go
 │   │   ├── parse.go
 │   │   └── manager_test.go
