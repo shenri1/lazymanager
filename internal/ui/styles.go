@@ -22,11 +22,12 @@ type styles struct {
 	selectedFocused  lipgloss.Style
 	selectedInactive lipgloss.Style
 
-	dim     lipgloss.Style
-	err     lipgloss.Style
-	status  lipgloss.Style
-	warn    lipgloss.Style
-	allGood lipgloss.Style
+	dim       lipgloss.Style
+	err       lipgloss.Style
+	status    lipgloss.Style
+	warn      lipgloss.Style
+	allGood   lipgloss.Style
+	malicious lipgloss.Style
 
 	sudoBox lipgloss.Style
 
@@ -84,6 +85,7 @@ func newStyles(th theme.Theme, selectionStyle string, nerdFonts, noColor, paintB
 		status:       base.Foreground(color(th.Dim)),
 		warn:         base.Foreground(color(th.Warning)),
 		allGood:      base.Foreground(color(th.Success)),
+		malicious:    base.Foreground(color(th.Error)).Bold(true),
 		sudoBox:      base.Border(lipgloss.RoundedBorder()).BorderForeground(color(th.Warning)).Padding(1, 2).Width(46),
 		paint:        paint,
 		icons:        iconSet(nerdFonts),

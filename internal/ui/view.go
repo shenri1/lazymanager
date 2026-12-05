@@ -154,8 +154,8 @@ func (m model) managerLines(w, visible int) []string {
 	return lines
 }
 
-// managerLine renders one manager with its cached pending-update badge, e.g.
-// "dnf  5↑". The badge is green, or yellow at the many-updates threshold.
+// managerLine renders one manager with its cached security and pending-update
+// badges, e.g. "npm (project)  2!  14↑". The security badge is red.
 func (m model) managerLine(mgr manager.Manager, selected bool, w int) string {
 	focused := m.focus == focusManagers
 	text := mgr.Name
@@ -167,30 +167,77 @@ func (m model) managerLine(mgr manager.Manager, selected bool, w int) string {
 	}
 	pkgs, known := m.updatesCache[mgr.Name]
 	n := len(pkgs)
-	var suffix string
-	countStyle := m.styles.allGood
+	malicious, vulnerable := m.secReports[mgr.Name].Counts()
+
+	var plain, styled []string
+	if count := malicious + vulnerable; count > 0 {
+		badge := fmt.Sprintf("%d!", count)
+		plain = append(plain, badge)
+		style := m.styles.err
+		if malicious > 0 {
+			style = m.styles.malicious
+		}
+		styled = append(styled, style.Render(badge))
+	}
 	switch {
 	case m.updatesFailed[mgr.Name] != "":
-		suffix, countStyle = m.styles.icons.failure, m.styles.err // update listing failed
+		plain = append(plain, m.styles.icons.failure)
+		styled = append(styled, m.styles.err.Render(m.styles.icons.failure))
 	case known && n > 0:
-		suffix = fmt.Sprintf("%d%s", n, m.styles.icons.updateBadge)
+		badge := fmt.Sprintf("%d%s", n, m.styles.icons.updateBadge)
+		plain = append(plain, badge)
+		style := m.styles.allGood
 		if n >= m.cfg.Managers.ManyUpdatesThreshold {
-			countStyle = m.styles.warn
+			style = m.styles.warn
 		}
-	default:
+		styled = append(styled, style.Render(badge))
+	}
+	if len(plain) == 0 {
 		return m.listItem(text, selected, focused, w)
 	}
-	plain := text + "  " + suffix
+	combined := text + "  " + strings.Join(plain, "  ")
 	avail := maxInt(0, w-2)
-	if ansi.StringWidth(plain) > avail {
-		return m.listItem(fit(plain, avail), selected, focused, w)
+	if ansi.StringWidth(combined) > avail {
+		return m.listItem(fit(combined, avail), selected, focused, w)
 	}
 
 	if selected {
-		row := m.styles.icons.pointer + " " + plain
+		row := m.styles.icons.pointer + " " + combined
 		return m.styles.selection(focused).Render(padRight(fit(row, w), w))
 	}
-	return "  " + text + "  " + countStyle.Render(suffix)
+	return "  " + text + "  " + strings.Join(styled, "  ")
+}
+
+func (m model) packageMarker(managerName, name string) string {
+	advisory, ok := m.secReports[managerName].Worst(name)
+	if !ok || m.hasUpdate(managerName, name) {
+		return ""
+	}
+	switch advisory.Rank() {
+	case 0:
+		return m.styles.malicious.Render("!! no fix") + " "
+	case 1:
+		return m.styles.err.Render("! no fix") + " "
+	default:
+		return m.styles.warn.Render("! no fix") + " "
+	}
+}
+
+func (m model) updateMarker(managerName string, pkg manager.Package) string {
+	if advisory, ok := m.secReports[managerName].Worst(pkg.Name); ok {
+		switch advisory.Rank() {
+		case 0:
+			return m.styles.malicious.Render("!!") + " "
+		case 1:
+			return m.styles.err.Render("!") + " "
+		default:
+			return m.styles.warn.Render("!") + " "
+		}
+	}
+	if m.secRecent[managerName][pkg.Name] == pkg.Version {
+		return m.styles.dim.Render("⏳") + " "
+	}
+	return ""
 }
 
 func (m model) packageLines(w, visible int) []string {
@@ -208,9 +255,13 @@ func (m model) packageLines(w, visible int) []string {
 	end := minInt(start+visible, len(m.filtered))
 	var lines []string
 	focused := m.focus == focusPackages
+	mgrName := ""
+	if mgr, ok := m.currentManager(); ok {
+		mgrName = mgr.Name
+	}
 	for i := start; i < end; i++ {
 		pkg := m.filtered[i]
-		text := pkg.Name
+		text := m.packageMarker(mgrName, pkg.Name) + pkg.Name
 		if pkg.Version != "" {
 			text += "  " + pkg.Version
 		}
@@ -262,7 +313,7 @@ func (m model) updateLines(w, visible int) []string {
 	var lines []string
 	for i := start; i < end; i++ {
 		pkg := m.updates[i]
-		text := pkg.Name
+		text := m.updateMarker(mgr.Name, pkg) + pkg.Name
 		if pkg.Version != "" {
 			text += "  " + pkg.Version
 		}
@@ -297,6 +348,77 @@ func (m model) detailLines() []string {
 	return strings.Split(m.details.View(), "\n")
 }
 
+// securityDetails renders the OSV information shown above a package's regular
+// details. OSV text is already sanitized when the advisory is built.
+func (m model) securityDetails(name string) string {
+	mgr, ok := m.currentManager()
+	if !ok {
+		return ""
+	}
+	finding, ok := m.secReports[mgr.Name].For(name)
+	if !ok {
+		return ""
+	}
+
+	var b strings.Builder
+	b.WriteString("Security")
+	if len(finding.Advisories) > 1 {
+		fmt.Fprintf(&b, " (%d advisories)", len(finding.Advisories))
+	}
+	b.WriteString("\n")
+	if finding.Version != "" {
+		b.WriteString("Installed: " + finding.Version)
+		if finding.Via != "" {
+			b.WriteString(" (via " + finding.Via + ")")
+		}
+		b.WriteString("\n")
+	}
+
+	malicious := false
+	for _, a := range finding.Advisories {
+		b.WriteString("\n")
+		b.WriteString("ID: " + a.ID + "\n")
+		if a.Summary != "" {
+			b.WriteString("Summary: " + a.Summary + "\n")
+		}
+		severity := a.Severity
+		if a.Malicious {
+			severity = "malicious"
+			malicious = true
+		}
+		if severity != "" {
+			b.WriteString("Severity: " + severity + "\n")
+		}
+		if a.Affected != "" {
+			b.WriteString("Affected: " + a.Affected + "\n")
+		}
+		if a.Fixed != "" {
+			b.WriteString("Fixed: " + a.Fixed + "\n")
+		}
+		b.WriteString("Link: " + a.URL() + "\n")
+	}
+
+	fixed := finding.SafeVersion()
+
+	b.WriteString("\nSuggested action: ")
+	if fixed != "" {
+		if cmd, ok := mgr.InstallVersionCmd(finding.Package, fixed); ok {
+			b.WriteString(commandLine(cmd))
+		} else {
+			b.WriteString("install " + finding.Package + " " + fixed)
+		}
+	} else if len(mgr.Remove) > 0 {
+		b.WriteString(commandLine(mgr.Cmd(true, mgr.Remove, finding.Package)))
+	} else {
+		b.WriteString("remove or replace " + finding.Package)
+	}
+	b.WriteString("\n")
+	if malicious {
+		b.WriteString("\nWarning: the code may have run during install. Rotate tokens and credentials used on this machine.\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
 func (m model) statusBar() string {
 	if m.prompt != promptNone {
 		var prefix string
@@ -324,7 +446,11 @@ func (m model) statusBar() string {
 		case confirmRemove:
 			text = "Remove " + m.confirmAt + "?"
 		case confirmUpgrade:
-			text = "Upgrade " + m.confirmAt + "?"
+			text = "Upgrade " + m.confirmAt
+			if m.confirmVersion != "" {
+				text += " to " + m.confirmVersion
+			}
+			text += "?"
 		case confirmUpgradeAll:
 			text = "Upgrade all packages?"
 		case confirmUpgradeEverything:
@@ -386,6 +512,11 @@ func (m model) confirmCommand() string {
 		}
 	case confirmUpgrade:
 		if mgr, ok := m.currentManager(); ok {
+			if m.confirmVersion != "" {
+				if cmd, ok := mgr.InstallVersionCmd(m.confirmAt, m.confirmVersion); ok {
+					return commandLine(cmd)
+				}
+			}
 			return commandLine(mgr.Cmd(true, mgr.Upgrade, m.confirmAt))
 		}
 	case confirmUpgradeAll:

@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/shenri1/lazymanager/internal/manager"
+	"github.com/shenri1/lazymanager/internal/security"
 )
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -81,6 +82,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.updatesFailed = make(map[string]string)
 		}
 		if msg.err == nil {
+			msg.pkgs = m.sortUpdates(msg.manager, msg.pkgs)
 			m.updatesCache[msg.manager] = msg.pkgs
 			delete(m.updatesFailed, msg.manager)
 		} else {
@@ -114,11 +116,78 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.updatesErr = ""
-		if len(msg.pkgs) >= m.cfg.Managers.ManyUpdatesThreshold && !m.updateWarned[msg.manager] {
+		malicious, vulnerable := m.secReports[msg.manager].Counts()
+		if len(msg.pkgs) >= m.cfg.Managers.ManyUpdatesThreshold && malicious+vulnerable == 0 && !m.updateWarned[msg.manager] {
 			m.updateWarned[msg.manager] = true
 			m.status = fmt.Sprintf("%s: %d updates pending — press %s to upgrade all", msg.manager, len(msg.pkgs), m.keys.label(actUpgradeAll))
 			m.statusErr = false
 			m.statusWarn = true
+		}
+		return m, m.securityScan(mgr, m.updates)
+
+	case securityMsg:
+		if msg.seq != m.secSeq[msg.manager] {
+			return m, nil // superseded by a newer check
+		}
+		if m.secReports == nil {
+			m.secReports = make(map[string]security.Report)
+		}
+		if m.secRecent == nil {
+			m.secRecent = make(map[string]map[string]string)
+		}
+		if msg.err == nil || len(msg.report.Findings) > 0 {
+			m.secReports[msg.manager] = msg.report
+		}
+		if msg.recent != nil {
+			m.secRecent[msg.manager] = msg.recent
+		}
+		if cached, ok := m.updatesCache[msg.manager]; ok {
+			m.updatesCache[msg.manager] = m.sortUpdates(msg.manager, cached)
+		}
+		mgr, ok := m.currentManager()
+		if !ok || mgr.Name != msg.manager {
+			return m, nil
+		}
+		selectedUpdate := ""
+		if u, ok := m.currentUpdate(); ok {
+			selectedUpdate = u.Name
+		}
+		m.updates = m.sortUpdates(msg.manager, m.updates)
+		if selectedUpdate != "" {
+			for i, u := range m.updates {
+				if u.Name == selectedUpdate {
+					m.updCursor = i
+					break
+				}
+			}
+		}
+		selected := ""
+		if p, ok := m.currentPackage(); ok {
+			selected = p.Name
+		}
+		m.applyFilter()
+		if selected != "" {
+			for i, p := range m.filtered {
+				if p.Name == selected {
+					m.pCursor = i
+					break
+				}
+			}
+		}
+		malicious, vulnerable := m.secReports[msg.manager].Counts()
+		if !m.running && !m.statusErr {
+			switch {
+			case malicious > 0 || vulnerable > 0:
+				m.status = securitySummary(msg.manager, malicious, vulnerable)
+				m.statusErr = false
+				m.statusWarn = true
+			case msg.err != nil:
+				m.status = "security check unavailable"
+				m.statusErr = false
+				m.statusWarn = true
+			case m.status == "security check unavailable":
+				m.status = ""
+			}
 		}
 		return m, nil
 
@@ -165,6 +234,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusErr = true
 			m.statusWarn = false
 			text = msg.err.Error() + "\n\n" + text
+		}
+		if advisory := m.securityDetails(msg.pkg); advisory != "" {
+			if strings.TrimSpace(text) == "" {
+				text = advisory
+			} else {
+				text = advisory + "\n\n" + text
+			}
 		}
 		m.setDetails("Details: "+msg.pkg, text)
 		return m, nil
@@ -582,11 +658,18 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			mgr, ok := m.currentManager()
-			if !ok || len(mgr.Upgrade) == 0 {
+			if !ok {
+				return m, nil
+			}
+			if handled, cmd := m.safeUpgrade(mgr, pkg); handled {
+				return m, cmd
+			}
+			if len(mgr.Upgrade) == 0 {
 				m.status = "upgrade is not supported"
 				m.statusErr = true
 				return m, nil
 			}
+			m.confirmVersion = ""
 			m.confirm = confirmUpgrade
 			m.confirmAt = pkg.Name
 			return m, nil
@@ -598,11 +681,18 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		mgr, ok := m.currentManager()
-		if !ok || len(mgr.Upgrade) == 0 {
+		if !ok {
+			return m, nil
+		}
+		if handled, cmd := m.safeUpgrade(mgr, pkg); handled {
+			return m, cmd
+		}
+		if len(mgr.Upgrade) == 0 {
 			m.status = "upgrade is not supported"
 			m.statusErr = true
 			return m, nil
 		}
+		m.confirmVersion = ""
 		m.confirm = confirmUpgrade
 		m.confirmAt = pkg.Name
 		return m, nil
@@ -646,7 +736,11 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.status = "refreshing…"
 		m.statusErr = false
 		m.statusWarn = false
-		return m, tea.Batch(m.startPackages(true), m.startUpdates(true))
+		var sec tea.Cmd
+		if mgr, ok := m.currentManager(); ok {
+			sec = m.securityScan(mgr, m.updates)
+		}
+		return m, tea.Batch(m.startPackages(true), m.startUpdates(true), sec)
 	case actInfo:
 		switch m.focus {
 		case focusManagers:
@@ -662,6 +756,42 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// safeUpgrade proposes the fixed version from an advisory, or removal for a
+// malicious package without a fix. It returns false when the package is clean.
+func (m *model) safeUpgrade(mgr manager.Manager, pkg manager.Package) (bool, tea.Cmd) {
+	finding, ok := m.secReports[mgr.Name].For(pkg.Name)
+	if !ok {
+		return false, nil
+	}
+	worst := finding.Advisories[0]
+	fixed := finding.SafeVersion()
+	m.confirmVersion = ""
+	if fixed != "" {
+		if _, ok := mgr.InstallVersionCmd(pkg.Name, fixed); ok {
+			m.confirm = confirmUpgrade
+			m.confirmAt = pkg.Name
+			m.confirmVersion = fixed
+			return true, nil
+		}
+	}
+	if worst.Malicious || fixed == "" {
+		if len(mgr.Remove) > 0 {
+			m.confirm = confirmRemove
+			m.confirmAt = pkg.Name
+			return true, nil
+		}
+		if worst.Malicious {
+			m.status = pkg.Name + " is malicious and has no fixed version — remove it manually"
+		} else {
+			m.status = pkg.Name + " has no fixed version — remove or replace it"
+		}
+		m.statusErr = false
+		m.statusWarn = true
+		return true, nil
+	}
+	return false, nil
 }
 
 func (m model) handleSudoKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -688,6 +818,7 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 	if key != "y" && key != "Y" {
 		if key == "n" || key == "N" || key == "esc" {
 			m.confirm = confirmNone
+			m.confirmVersion = ""
 			m.confirmDeps = nil
 			m.confirmTargets = nil
 			m.confirmInstall = nil
@@ -696,6 +827,8 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.confirm = confirmNone
+	version := m.confirmVersion
+	m.confirmVersion = ""
 	deps := m.confirmDeps
 	m.confirmDeps = nil
 	targets := m.confirmTargets
@@ -721,6 +854,12 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 		label := "remove " + m.confirmAt
 		return m, m.startMutation(label, []step{{mgr: mgr, cmd: mgr.Cmd(true, mgr.Remove, m.confirmAt)}})
 	case confirmUpgrade:
+		if version != "" {
+			if cmd, ok := mgr.InstallVersionCmd(m.confirmAt, version); ok {
+				label := "upgrade " + m.confirmAt + " to " + version
+				return m, m.startMutation(label, []step{{mgr: mgr, cmd: cmd}})
+			}
+		}
 		label := "upgrade " + m.confirmAt
 		return m, m.startMutation(label, []step{{mgr: mgr, cmd: mgr.Cmd(true, mgr.Upgrade, m.confirmAt)}})
 	case confirmUpgradeAll:
