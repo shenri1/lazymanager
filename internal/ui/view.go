@@ -84,6 +84,9 @@ func (m model) View() string {
 	if m.showHelp {
 		return m.styles.paintScreen(lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, m.helpView()))
 	}
+	if m.search.open {
+		return m.styles.paintScreen(lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, m.searchView()))
+	}
 	if m.sudoOpen {
 		return m.styles.paintScreen(lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, m.sudoView()))
 	}
@@ -326,6 +329,8 @@ func (m model) statusBar() string {
 			text = "Upgrade all packages?"
 		case confirmUpgradeEverything:
 			text = "Upgrade everything? " + upgradeSummary(m.confirmTargets, m.updatesCache, m.confirmSkipped)
+		case confirmInstall:
+			text = "Install " + m.confirmAt + "?"
 		}
 		if cmd := m.confirmCommand(); cmd != "" {
 			text += " $ " + cmd
@@ -348,8 +353,8 @@ func (m model) statusBar() string {
 	var hints string
 	switch m.focus {
 	case focusManagers:
-		hints = fmt.Sprintf("%s move · %s search · %s install · %s upgrade everything · %s refresh · %s focus · %s help · %s quit",
-			k.hint(actUp, actDown), k.label(actSearch), k.label(actInstall), k.label(actUpgradeEverything),
+		hints = fmt.Sprintf("%s move · %s search · %s global search · %s install · %s upgrade everything · %s refresh · %s focus · %s help · %s quit",
+			k.hint(actUp, actDown), k.label(actSearch), k.label(actSearchGlobal), k.label(actInstall), k.label(actUpgradeEverything),
 			k.label(actRefresh), k.label(actNextPanel), k.label(actHelp), k.label(actQuit))
 	case focusPackages:
 		hints = fmt.Sprintf("%s move · %s filter · %s info · %s install · %s remove · %s upgrade · %s upgrade-all",
@@ -388,6 +393,21 @@ func (m model) confirmCommand() string {
 		n := 0
 		for _, mgr := range m.confirmTargets {
 			if cmd := commandLine(mgr.Cmd(true, mgr.UpgradeAll)); cmd != "" {
+				if first == "" {
+					first = cmd
+				}
+				n++
+			}
+		}
+		if n > 1 {
+			return fmt.Sprintf("%s (+%d more)", first, n-1)
+		}
+		return first
+	case confirmInstall:
+		var first string
+		n := 0
+		for _, s := range m.confirmInstall {
+			if cmd := commandLine(s.cmd); cmd != "" {
 				if first == "" {
 					first = cmd
 				}
