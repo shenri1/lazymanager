@@ -37,8 +37,9 @@ lazymanager --version
 | `g` / `G` | Jumps to the beginning / end |
 | mouse | Click to focus and select; scroll wheel moves the list or scrolls Details |
 | `/` | Filters packages (case-insensitive; `esc` clears the filter) |
-| `s` | Searches the remote repository |
-| `i` | Installs one or more packages (space-separated, e.g. `htop btop`) |
+| `s` | Searches the selected manager's registry (or its CLI) |
+| `S` | Searches any supported registry, even outside a project |
+| `i` | Installs one or more packages (space-separated, e.g. `htop btop`) or the selected search result |
 | `d` | Removes the selected package (confirmation required) |
 | `u` | Upgrades the selected package or update (confirmation required) |
 | `U` | Upgrades all packages (confirmation required) |
@@ -51,6 +52,14 @@ lazymanager --version
 Commands that modify the system run inside the TUI, with live output displayed in the **Details** panel. When `sudo` requires a password, a masked input modal prompts for it. The password is sent only to `sudo -S -v` through stdin (never as a command-line argument). Subsequent commands run with `sudo -n`.
 
 This relies on the sudo credential cache (`timestamp_timeout` greater than zero, which is the default).
+
+## Search
+
+Language package searches use the registries directly: npm (also pnpm, yarn and bun), crates.io (cargo), Packagist (composer), RubyGems (bundle) and PyPI (pip, uv and poetry; exact-name lookup). Go has no registry search because pkg.go.dev exposes no stable public API; in the global search it accepts a module path for `go install <module>@latest`.
+
+The search screen filters while you type (from two characters, after a 250 ms debounce), cancels obsolete requests, times out after 10 seconds and caches results for the session. `tab` switches between the query and the result list; in the list, `j`/`k` move, `space` marks results, `←`/`→` change registry, `enter` shows details and `i` installs all marked results (or the selected one). Installed packages are marked with `✓`. Every install is confirmed with its exact command. If a registry is unavailable, the manager's CLI search is used as a fallback.
+
+`S` opens the search from any directory. Installs from `S` are global (`npm install -g`, `cargo install`, `go install`, `uv tool install` or `pipx install`, `gem install`, `composer global require`) and never use sudo. A registry install is also global when no matching project manager exists. If the required binary is missing, the search screen says so instead of running anything.
 
 ## Updates Panel
 

@@ -28,6 +28,7 @@ const (
 	actFocusDetails
 	actFilter
 	actSearch
+	actSearchGlobal
 	actInstall
 	actRemove
 	actUpgrade
@@ -55,6 +56,7 @@ var actionByName = map[string]action{
 	"focus_details":      actFocusDetails,
 	"filter":             actFilter,
 	"search":             actSearch,
+	"search_global":      actSearchGlobal,
 	"install":            actInstall,
 	"remove":             actRemove,
 	"upgrade":            actUpgrade,
@@ -155,6 +157,7 @@ func helpText(k keymap) string {
 		{k.keysLabel(actBottom), "jump to bottom"},
 		{k.keysLabel(actFilter), "filter packages"},
 		{k.keysLabel(actSearch), "search remote"},
+		{k.keysLabel(actSearchGlobal), "search any registry"},
 		{k.keysLabel(actInstall), "install"},
 		{k.keysLabel(actRemove), "remove selected package"},
 		{k.keysLabel(actUpgrade), "upgrade selected package or update"},

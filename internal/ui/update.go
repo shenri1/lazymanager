@@ -21,7 +21,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case spinner.TickMsg:
 		var cmd tea.Cmd
 		m.spin, cmd = m.spin.Update(msg)
-		if m.loadPkgs || m.loadInfo || m.loadUpdates || m.loadDeps || m.running {
+		if m.loadPkgs || m.loadInfo || m.loadUpdates || m.running || m.search.loading {
 			return m, cmd
 		}
 		m.spinning = false
@@ -29,7 +29,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case packagesMsg:
 		mgr, ok := m.currentManager()
-		if !ok || msg.manager != mgr.Name || msg.seq != m.pkgSeq {
+		current := ok && msg.manager == mgr.Name
+		if msg.err == nil && (!current || msg.seq == m.pkgSeq) {
+			m.setInstalled(msg.manager, msg.pkgs)
+		}
+		if !current || msg.seq != m.pkgSeq {
 			return m, nil // another manager, or superseded by a newer request
 		}
 		m.loadPkgs = false
@@ -182,6 +186,62 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.setDetails("Details: search "+msg.query, text)
 		return m, nil
 
+	case installedMsg:
+		if msg.err == nil {
+			m.setInstalled(msg.manager, msg.pkgs)
+		}
+		return m, nil
+
+	case searchDebounceMsg:
+		if !m.search.open || msg.gen != m.search.gen {
+			return m, nil
+		}
+		return m, m.launchSearch()
+
+	case registrySearchMsg:
+		if !m.search.open || msg.registry != m.search.registry || msg.seq != m.search.seq {
+			return m, nil // stale response or another registry
+		}
+		m.search.cancelSearch()
+		m.search.loading = false
+		if msg.fallback {
+			m.closeSearch()
+			text := msg.text
+			if msg.err != nil {
+				m.status = "search " + msg.query + ": " + msg.err.Error()
+				m.statusErr = true
+				m.statusWarn = false
+				text = msg.err.Error() + "\n\n" + text
+			} else {
+				reason := "registry unavailable"
+				if msg.apiErr != nil {
+					reason += " (" + firstLine(msg.apiErr.Error()) + ")"
+				}
+				m.status = reason + " — using CLI search"
+				m.statusErr = false
+				m.statusWarn = true
+			}
+			m.setDetails("Details: search "+msg.query, text)
+			return m, nil
+		}
+		if msg.err != nil {
+			m.search.results = nil
+			m.search.cursor = 0
+			m.search.err = msg.err.Error()
+			m.status = "search " + msg.registry + ": " + msg.err.Error()
+			m.statusErr = true
+			m.statusWarn = false
+			return m, nil
+		}
+		m.search.results = msg.results
+		m.search.cursor = 0
+		m.search.err = ""
+		if m.search.cache == nil {
+			m.search.cache = make(map[string][]manager.SearchResult)
+		}
+		m.search.cache[searchCacheKey(msg.registry, msg.query)] = msg.results
+		return m, nil
+
 	case sudoCachedMsg:
 		if !m.checkingSudo {
 			return m, nil
@@ -280,6 +340,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.input, cmd = m.input.Update(msg)
 		return m, cmd
 	}
+	if m.search.open {
+		var cmd tea.Cmd
+		m.input, cmd = m.input.Update(msg)
+		return m, cmd
+	}
 	return m, nil
 }
 
@@ -352,6 +417,9 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, nil
+	}
+	if m.search.open {
+		return m.handleSearchKey(msg)
 	}
 	m.status = ""
 	m.statusErr = false
@@ -431,7 +499,10 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case actSearch:
 		mgr, ok := m.currentManager()
 		if !ok {
-			return m, nil
+			return m, m.openSearch(true) // search is available outside projects
+		}
+		if _, has := manager.RegistryNameFor(mgr.Name); has {
+			return m, m.openSearch(false)
 		}
 		if len(mgr.Search) == 0 {
 			m.status = mgr.Name + " does not support search"
@@ -442,6 +513,8 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.input.SetValue("")
 		m.input.Placeholder = "package name"
 		return m, m.input.Focus()
+	case actSearchGlobal:
+		return m, m.openSearch(true)
 	case actInstall:
 		mgr, ok := m.currentManager()
 		if !ok {
@@ -617,6 +690,7 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 			m.confirm = confirmNone
 			m.confirmDeps = nil
 			m.confirmTargets = nil
+			m.confirmInstall = nil
 			m.status = "cancelled"
 		}
 		return m, nil
@@ -632,6 +706,11 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 			steps = append(steps, step{mgr: mgr, cmd: mgr.Cmd(true, mgr.UpgradeAll)})
 		}
 		return m, m.startMutation("upgrade everything", steps)
+	}
+	if kind == confirmInstall {
+		steps := m.confirmInstall
+		m.confirmInstall = nil
+		return m, m.startMutation("install "+m.confirmAt, steps)
 	}
 	mgr, ok := m.currentManager()
 	if !ok {

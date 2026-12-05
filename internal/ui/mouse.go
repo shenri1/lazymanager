@@ -58,7 +58,7 @@ func (m model) listHit(panel, x, y, w, h, cursor, total int) (int, int, bool) {
 func (m model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	// Modal dialogs, prompts, confirmations and help own the screen; ignore
 	// all mouse input.
-	if m.sudoOpen || m.showHelp || m.prompt != promptNone || m.confirm != confirmNone {
+	if m.sudoOpen || m.showHelp || m.search.open || m.prompt != promptNone || m.confirm != confirmNone {
 		return m, nil
 	}
 

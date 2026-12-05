@@ -42,6 +42,7 @@ const (
 	confirmUpgradeEverything
 	confirmInstallDeps
 	confirmBuild
+	confirmInstall
 )
 
 const everythingUpToDate = "everything is up to date"
@@ -66,6 +67,7 @@ type model struct {
 	updatesErr   string
 	updateWarned map[string]bool
 	loadUpdates  bool
+	installed    map[string]map[string]bool // manager -> installed names
 
 	// Managers whose last update listing failed; distinct from "still pending".
 	updatesFailed map[string]string // manager -> first line of the error
@@ -129,8 +131,10 @@ type model struct {
 	confirmDeps    []string
 	confirmTargets []manager.Manager
 	confirmSkipped []string // managers left out of A because their update listing failed
+	confirmInstall []step   // install waiting for confirmation
 
 	searchQuery string
+	search      searchState
 	infoPkg     string
 
 	status     string
@@ -227,6 +231,8 @@ func New(cwd string, managers []manager.Manager, opts ...Options) model {
 		input:        in,
 		updatesCache: make(map[string][]manager.Package),
 		updateWarned: make(map[string]bool),
+		installed:    make(map[string]map[string]bool),
+		search:       newSearchState(),
 	}
 	if len(o.Warnings) > 0 {
 		m.status = strings.Join(o.Warnings, " · ")

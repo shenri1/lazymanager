@@ -87,6 +87,7 @@ var actionOrder = []string{
 	"focus_details",
 	"filter",
 	"search",
+	"search_global",
 	"install",
 	"remove",
 	"upgrade",
@@ -114,6 +115,7 @@ var defaultBindings = map[string]KeyList{
 	"focus_details":      {"4"},
 	"filter":             {"/"},
 	"search":             {"s"},
+	"search_global":      {"S"},
 	"install":            {"i"},
 	"remove":             {"d"},
 	"upgrade":            {"u"},
@@ -372,6 +374,7 @@ focus_updates = "3"
 focus_details = "4"
 filter = "/"
 search = "s"
+search_global = "S"
 install = "i"
 remove = "d"
 upgrade = "u"
