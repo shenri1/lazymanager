@@ -211,7 +211,7 @@ func fetchJSON(ctx context.Context, rawURL string, v any) error {
 	if err != nil {
 		return err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode == http.StatusNotFound {
 		return errRegistryNotFound
 	}
