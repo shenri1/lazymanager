@@ -40,6 +40,8 @@ const (
 	confirmUpgrade
 	confirmUpgradeAll
 	confirmUpgradeEverything
+	confirmInstallDeps
+	confirmBuild
 	confirmInstall
 )
 
