@@ -122,6 +122,38 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case missingDepsMsg:
+		mgr, ok := m.currentManager()
+		if !ok || msg.manager != mgr.Name {
+			m.loadDeps = false
+			return m, nil // the selected manager changed
+		}
+		if msg.seq != m.depsSeq {
+			return m, nil // superseded by a newer request
+		}
+		m.loadDeps = false
+		if msg.err != nil {
+			m.status = msg.err.Error()
+			m.statusErr = true
+			m.statusWarn = false
+			return m, nil
+		}
+		if len(msg.deps) == 0 {
+			m.status = "all dependencies installed"
+			m.statusErr = false
+			m.statusWarn = false
+			return m, nil
+		}
+		if len(mgr.Install) == 0 {
+			m.status = mgr.Name + " does not support install"
+			m.statusErr = true
+			m.statusWarn = false
+			return m, nil
+		}
+		m.confirm = confirmInstallDeps
+		m.confirmDeps = msg.deps
+		return m, nil
+
 	case infoMsg:
 		if msg.pkg != m.infoPkg || m.running {
 			return m, nil // stale response (spinner keeps going), or the run owns Details
@@ -488,6 +520,14 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if !ok {
 			return m, nil
 		}
+		if mgr.MissingDeps != nil {
+			m.depsSeq++
+			m.loadDeps = true
+			m.status = "checking dependencies…"
+			m.statusErr = false
+			m.statusWarn = false
+			return m, tea.Batch(m.ensureSpin(), missingDepsCmd(mgr, m.depsSeq))
+		}
 		if len(mgr.Install) == 0 {
 			m.status = mgr.Name + " does not support install"
 			m.statusErr = true
@@ -530,6 +570,10 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.confirmAt = name
 		return m, nil
 	case actUpgrade:
+		if mgr, ok := m.currentManager(); ok && len(mgr.Build) > 0 {
+			m.confirm = confirmBuild
+			return m, nil
+		}
 		if m.focus == focusUpdates {
 			pkg, ok := m.currentUpdate()
 			if !ok {
@@ -644,6 +688,7 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 	if key != "y" && key != "Y" {
 		if key == "n" || key == "N" || key == "esc" {
 			m.confirm = confirmNone
+			m.confirmDeps = nil
 			m.confirmTargets = nil
 			m.confirmInstall = nil
 			m.status = "cancelled"
@@ -651,6 +696,8 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.confirm = confirmNone
+	deps := m.confirmDeps
+	m.confirmDeps = nil
 	targets := m.confirmTargets
 	m.confirmTargets = nil
 	if kind == confirmUpgradeEverything {
@@ -682,6 +729,10 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, m.startMutation("upgrade all", []step{{mgr: mgr, cmd: mgr.Cmd(true, argv)}})
+	case confirmInstallDeps:
+		return m, m.startMutation("install dependencies", []step{{mgr: mgr, cmd: mgr.Cmd(true, mgr.Install, deps...)}})
+	case confirmBuild:
+		return m, m.startMutation("build and install", []step{{mgr: mgr, cmd: mgr.BuildCmd()}})
 	}
 	return m, nil
 }

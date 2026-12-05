@@ -71,8 +71,9 @@ type model struct {
 	updatesFailed map[string]string // manager -> first line of the error
 
 	// Request ids: only the latest response of each request is applied.
-	pkgSeq int
-	updSeq map[string]int
+	pkgSeq  int
+	depsSeq int
+	updSeq  map[string]int
 	// Selection to restore when a forced refresh of the Updates list returns.
 	updSel string
 	updIdx int
@@ -119,11 +120,13 @@ type model struct {
 	spinning bool
 	loadPkgs bool
 	loadInfo bool
+	loadDeps bool
 
 	input          textinput.Model
 	prompt         promptKind
 	confirm        confirmKind
 	confirmAt      string
+	confirmDeps    []string
 	confirmTargets []manager.Manager
 	confirmSkipped []string // managers left out of A because their update listing failed
 	confirmInstall []step   // install waiting for confirmation
@@ -155,6 +158,13 @@ type updatesMsg struct {
 	manager string
 	seq     int // request id (per manager); stale responses are dropped
 	pkgs    []manager.Package
+	err     error
+}
+
+type missingDepsMsg struct {
+	manager string
+	seq     int // request id; stale responses are dropped
+	deps    []string
 	err     error
 }
 
@@ -281,6 +291,13 @@ func updatesCmd(mgr manager.Manager, seq int) tea.Cmd {
 	return func() tea.Msg {
 		pkgs, err := mgr.Updates()
 		return updatesMsg{manager: mgr.Name, seq: seq, pkgs: pkgs, err: err}
+	}
+}
+
+func missingDepsCmd(mgr manager.Manager, seq int) tea.Cmd {
+	return func() tea.Msg {
+		deps, err := mgr.MissingDeps(mgr)
+		return missingDepsMsg{manager: mgr.Name, seq: seq, deps: deps, err: err}
 	}
 }
 
@@ -481,6 +498,8 @@ func (m *model) startUpdates(force bool) tea.Cmd {
 func (m *model) managerChanged() tea.Cmd {
 	m.infoPkg = ""
 	m.loadInfo = false
+	m.loadDeps = false
+	m.depsSeq++
 	m.holdRunOutput = false
 	if m.filter != "" {
 		m.filter = ""

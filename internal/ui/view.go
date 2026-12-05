@@ -357,6 +357,12 @@ func (m model) statusBar() string {
 			k.hint(actUp, actDown), k.label(actSearch), k.label(actSearchGlobal), k.label(actInstall), k.label(actUpgradeEverything),
 			k.label(actRefresh), k.label(actNextPanel), k.label(actHelp), k.label(actQuit))
 	case focusPackages:
+		if mgr, ok := m.currentManager(); ok && len(mgr.Build) > 0 {
+			hints = fmt.Sprintf("%s move · %s filter · %s info · %s install deps · %s build+install · %s refresh",
+				k.hint(actUp, actDown), k.label(actFilter), k.label(actInfo),
+				k.label(actInstall), k.label(actUpgrade), k.label(actRefresh))
+			break
+		}
 		hints = fmt.Sprintf("%s move · %s filter · %s info · %s install · %s remove · %s upgrade · %s upgrade-all",
 			k.hint(actUp, actDown), k.label(actFilter), k.label(actInfo), k.label(actInstall),
 			k.label(actRemove), k.label(actUpgrade), k.label(actUpgradeAll))
@@ -387,6 +393,14 @@ func (m model) confirmCommand() string {
 			if argv := mgr.UpgradeAllArgv(m.updatesCache[mgr.Name]); len(argv) > 0 {
 				return commandLine(mgr.Cmd(true, argv))
 			}
+		}
+	case confirmInstallDeps:
+		if mgr, ok := m.currentManager(); ok {
+			return commandLine(mgr.Cmd(true, mgr.Install, m.confirmDeps...))
+		}
+	case confirmBuild:
+		if mgr, ok := m.currentManager(); ok {
+			return commandLine(mgr.BuildCmd())
 		}
 	case confirmUpgradeEverything:
 		var first string

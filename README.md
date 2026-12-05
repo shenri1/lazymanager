@@ -94,9 +94,11 @@ Other managers remain available for all their supported operations but display a
 
 **System:** `apt`, `dnf`, `pacman`, `zypper`, `apk`, `xbps`, `pkg` (FreeBSD), `brew`, `flatpak`.
 
-**Project:** `go` (`go.mod`), `npm` (`package.json`), `pnpm` (`pnpm-lock.yaml`), `yarn` (`yarn.lock`), `bun` (`bun.lockb` / `bun.lock`), `cargo` (`Cargo.toml`), `uv` (`uv.lock`), `poetry` (`poetry.lock`), `pip` (`requirements.txt` / `pyproject.toml` / `setup.py`, without `uv.lock` or `poetry.lock`), `bundle` (`Gemfile`), `composer` (`composer.json`).
+**Project:** `go` (`go.mod`), `makepkg` (`PKGBUILD`), `npm` (`package.json`), `pnpm` (`pnpm-lock.yaml`), `yarn` (`yarn.lock`), `bun` (`bun.lockb` / `bun.lock`), `cargo` (`Cargo.toml`), `uv` (`uv.lock`), `poetry` (`poetry.lock`), `pip` (`requirements.txt` / `pyproject.toml` / `setup.py`, without `uv.lock` or `poetry.lock`), `bundle` (`Gemfile`), `composer` (`composer.json`).
 
 Only package managers whose binaries are available in `PATH` are detected. Project-level managers also require their corresponding detection files in the inspected directory or one of its parents, up to the git repository root or `$HOME`. Their commands run in the directory where the file was found.
+
+`makepkg` is detected by `PKGBUILD` and requires both `makepkg` and `pacman`. Dependencies come from `.SRCINFO`; `makepkg --printsrcinfo` is used only for trusted projects. `i` installs missing dependencies and `u` builds and installs the package with `makepkg -si` (which calls `sudo` itself, so `makepkg` is never run through `sudo`).
 
 pip uses the project's `.venv` when present; otherwise the system `python3` (or `python`).
 

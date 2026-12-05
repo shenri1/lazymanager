@@ -39,6 +39,17 @@ type Manager struct {
 	ParseUpdates func(string) ([]Package, error)
 	// UpgradeOutdated: no native upgrade-all; Upgrade gets the outdated names.
 	UpgradeOutdated bool
+	// ListPackages overrides List when packages come from project files
+	// instead of an installed-package listing (makepkg).
+	ListPackages func(Manager) ([]Package, error)
+	// MissingDeps returns required project dependencies that are not installed.
+	MissingDeps func(Manager) ([]string, error)
+	// Build builds and installs the project package. It must run without a sudo
+	// prefix (makepkg calls sudo itself), but its manager may still ask for sudo
+	// credentials beforehand.
+	Build []string
+	// Requires lists extra binaries that must be available in addition to Bin.
+	Requires []string
 
 	Dir  string // project kind: directory the commands run in
 	Note string // shown next to the name, e.g. "system python"
@@ -91,7 +102,7 @@ func Detect(cwd string) []Manager {
 			if m, ok = withPython(m); !ok {
 				continue
 			}
-		} else if _, err := lookPath(m.Bin); err != nil {
+		} else if !binsAvailable(m) {
 			continue
 		}
 		found = append(found, m)
@@ -159,6 +170,15 @@ func (m Manager) UpgradeAllArgv(outdated []Package) []string {
 		}
 	}
 	return argv
+}
+
+func binsAvailable(m Manager) bool {
+	for _, bin := range append([]string{m.Bin}, m.Requires...) {
+		if _, err := lookPath(bin); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func anyFileExists(dir string, names []string) bool {
@@ -229,6 +249,12 @@ func (m Manager) Cmd(mutate bool, action []string, args ...string) *exec.Cmd {
 	return c
 }
 
+// BuildCmd returns the project build command. It never gets a sudo prefix:
+// makepkg calls sudo itself when installing the built package.
+func (m Manager) BuildCmd() *exec.Cmd {
+	return m.Cmd(false, m.Build)
+}
+
 func HaveSudo() bool {
 	_, err := lookPath("sudo")
 	return err == nil
@@ -258,6 +284,14 @@ func SudoAuth(password string) error {
 }
 
 func (m Manager) Installed() ([]Package, error) {
+	if m.ListPackages != nil {
+		pkgs, err := m.ListPackages(m)
+		if err != nil {
+			return nil, err
+		}
+		sort.Slice(pkgs, func(i, j int) bool { return pkgs[i].Name < pkgs[j].Name })
+		return pkgs, nil
+	}
 	out, err := Run(m.Cmd(false, m.List))
 	if err != nil {
 		return nil, fmt.Errorf("%w\n%s", err, out)
