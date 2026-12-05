@@ -1,5 +1,11 @@
 package manager
 
+// dpkg options that keep changed configuration files from opening a prompt.
+const (
+	dpkgConfdef = "Dpkg::Options::=--force-confdef"
+	dpkgConfold = "Dpkg::Options::=--force-confold"
+)
+
 // Table lists every manager we know about: system managers first, then project
 // managers.
 var Table = []Manager{
@@ -7,14 +13,15 @@ var Table = []Manager{
 	{
 		Name:        "apt",
 		Kind:        "system",
-		Bin:         "apt",
+		Bin:         "apt-get",
 		Sudo:        true,
+		Env:         []string{"DEBIAN_FRONTEND=noninteractive"},
 		List:        []string{"dpkg-query", "-W", "-f=${Package} ${Version}\n"},
 		Search:      []string{"apt-cache", "search"},
-		Install:     []string{"apt", "install", "-y"},
-		Remove:      []string{"apt", "remove", "-y"},
-		Upgrade:     []string{"apt", "install", "--only-upgrade", "-y"},
-		UpgradeAll:  []string{"apt", "upgrade", "-y"},
+		Install:     []string{"apt-get", "-y", "-o", dpkgConfdef, "-o", dpkgConfold, "install"},
+		Remove:      []string{"apt-get", "-y", "-o", dpkgConfdef, "-o", dpkgConfold, "remove"},
+		Upgrade:     []string{"apt-get", "-y", "-o", dpkgConfdef, "-o", dpkgConfold, "install", "--only-upgrade"},
+		UpgradeAll:  []string{"apt-get", "-y", "-o", dpkgConfdef, "-o", dpkgConfold, "upgrade"},
 		Info:        []string{"apt-cache", "show"},
 		Outdated:    []string{"sh", "-c", "apt list --upgradable 2>/dev/null | sed 's|/[^ ]*||'"},
 		OutdatedCol: 1,
@@ -35,15 +42,16 @@ var Table = []Manager{
 		OutdatedCol: 1,
 	},
 	{
-		Name:       "pacman",
-		Kind:       "system",
-		Bin:        "pacman",
-		Sudo:       true,
-		List:       []string{"pacman", "-Q"},
-		Search:     []string{"pacman", "-Ss"},
-		Install:    []string{"pacman", "-S", "--noconfirm"},
+		Name:   "pacman",
+		Kind:   "system",
+		Bin:    "pacman",
+		Sudo:   true,
+		List:   []string{"pacman", "-Q"},
+		Search: []string{"pacman", "-Ss"},
+		// -Syu avoids a partial upgrade when the local database is stale.
+		Install:    []string{"pacman", "-Syu", "--noconfirm"},
 		Remove:     []string{"pacman", "-R", "--noconfirm"},
-		Upgrade:    []string{"pacman", "-S", "--noconfirm"},
+		Upgrade:    []string{"pacman", "-Syu", "--noconfirm"},
 		UpgradeAll: []string{"pacman", "-Syu", "--noconfirm"},
 		Info:       []string{"pacman", "-Qi"},
 		Outdated:   []string{"pacman", "-Qu"},
@@ -56,10 +64,10 @@ var Table = []Manager{
 		Sudo:       true,
 		List:       []string{"rpm", "-qa", "--qf", "%{NAME} %{VERSION}-%{RELEASE}\n"},
 		Search:     []string{"zypper", "search"},
-		Install:    []string{"zypper", "install", "-y"},
-		Remove:     []string{"zypper", "remove", "-y"},
-		Upgrade:    []string{"zypper", "update", "-y"},
-		UpgradeAll: []string{"zypper", "update", "-y"},
+		Install:    []string{"zypper", "--non-interactive", "install"},
+		Remove:     []string{"zypper", "--non-interactive", "remove"},
+		Upgrade:    []string{"zypper", "--non-interactive", "update"},
+		UpgradeAll: []string{"zypper", "--non-interactive", "update"},
 		Info:       []string{"rpm", "-qi"},
 		Outdated:   nil, // zypper's upgrade output is too messy to parse
 	},
@@ -119,19 +127,36 @@ var Table = []Manager{
 		Info:       []string{"brew", "info"},
 		Outdated:   []string{"brew", "outdated", "--verbose"},
 	},
+	// flatpak uses polkit rather than sudo. User and system installations are
+	// separate, so each scope is its own manager.
 	{
-		Name:        "flatpak",
+		Name:        "flatpak (user)",
 		Kind:        "system",
 		Bin:         "flatpak",
-		Sudo:        true,
-		List:        []string{"flatpak", "list", "--app", "--columns=application,version"},
-		Search:      []string{"flatpak", "search"},
-		Install:     []string{"flatpak", "install", "-y"},
-		Remove:      []string{"flatpak", "uninstall", "-y"},
-		Upgrade:     []string{"flatpak", "update", "-y", "--noninteractive"},
-		UpgradeAll:  []string{"flatpak", "update", "-y", "--noninteractive"},
-		Info:        []string{"flatpak", "info"},
-		Outdated:    []string{"flatpak", "remote-ls", "--updates", "--columns=application,version"}, // no --app: runtimes (org.gnome.Platform...) update too
+		Scope:       "user",
+		List:        []string{"flatpak", "--user", "list", "--app", "--columns=application,version"},
+		Search:      []string{"flatpak", "--user", "search"},
+		Install:     []string{"flatpak", "--user", "install", "-y"},
+		Remove:      []string{"flatpak", "--user", "uninstall", "-y"},
+		Upgrade:     []string{"flatpak", "--user", "update", "-y", "--noninteractive"},
+		UpgradeAll:  []string{"flatpak", "--user", "update", "-y", "--noninteractive"},
+		Info:        []string{"flatpak", "--user", "info"},
+		Outdated:    []string{"flatpak", "--user", "remote-ls", "--updates", "--columns=application,version"}, // no --app: runtimes (org.gnome.Platform...) update too
+		OutdatedCol: 1,
+	},
+	{
+		Name:        "flatpak (system)",
+		Kind:        "system",
+		Bin:         "flatpak",
+		Scope:       "system",
+		List:        []string{"flatpak", "--system", "list", "--app", "--columns=application,version"},
+		Search:      []string{"flatpak", "--system", "search"},
+		Install:     []string{"flatpak", "--system", "install", "-y"},
+		Remove:      []string{"flatpak", "--system", "uninstall", "-y"},
+		Upgrade:     []string{"flatpak", "--system", "update", "-y", "--noninteractive"},
+		UpgradeAll:  []string{"flatpak", "--system", "update", "-y", "--noninteractive"},
+		Info:        []string{"flatpak", "--system", "info"},
+		Outdated:    []string{"flatpak", "--system", "remote-ls", "--updates", "--columns=application,version"},
 		OutdatedCol: 1,
 	},
 

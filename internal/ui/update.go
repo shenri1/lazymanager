@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
@@ -239,9 +240,28 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.done {
 			return m, m.finishRun(msg.err)
 		}
+		if msg.command == nil {
+			m.runLastOutput = time.Now()
+		}
 		m.runLines = appendOutput(m.runLines, msg.text, msg.overwrite)
 		m.renderRun()
-		return m, waitRun(m.runCh)
+		return m, tea.Batch(waitRun(m.runCh), m.armRunIdle())
+
+	case runIdleMsg:
+		if !m.running || msg.gen != m.runGen {
+			return m, nil
+		}
+		m.runIdlePending = false
+		if time.Since(m.runLastOutput) < runIdleTimeout {
+			return m, m.armRunIdle()
+		}
+		if !m.runIdleWarned {
+			m.runIdleWarned = true
+			notice := fmt.Sprintf("no output for %s — the command may be waiting for input", runIdleTimeout)
+			m.runLines = append(m.runLines, m.styles.warn.Render(notice))
+			m.renderRun()
+		}
+		return m, nil
 
 	case tea.MouseMsg:
 		return m.handleMouse(msg)

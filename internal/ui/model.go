@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
@@ -97,6 +98,12 @@ type model struct {
 	quitWarned    bool
 	quitWaiting   bool // quit requested; exit once the running command ends
 	holdRunOutput bool
+
+	// Inactivity watchdog for the running command.
+	runGen         int
+	runIdlePending bool
+	runIdleWarned  bool
+	runLastOutput  time.Time
 
 	// A mutation waiting for sudo credentials, or the async cache check.
 	pendingLabel string
