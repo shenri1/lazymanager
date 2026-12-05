@@ -21,6 +21,8 @@ type Manager struct {
 	Kind        string
 	Bin         string
 	Sudo        bool
+	Env         []string // extra environment; preserved through sudo
+	Scope       string   // installation scope ("user", "system"); empty = single installation
 	List        []string
 	Search      []string
 	Install     []string
@@ -80,6 +82,9 @@ func Detect(cwd string) []Manager {
 			if rel, err := filepath.Rel(cwd, m.Dir); err == nil && rel != "." {
 				m.Note = rel
 			}
+		}
+		if m.Scope != "" && !scopeAvailable(m.Scope) {
+			continue
 		}
 		if m.Name == "pip" {
 			var ok bool
@@ -170,6 +175,24 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
+// scopeAvailable reports whether a manager's installation scope exists. Only
+// flatpak has an optional scope: its user installation may never have been set
+// up, while the system installation exists wherever flatpak itself does.
+func scopeAvailable(scope string) bool {
+	if scope != "user" {
+		return true
+	}
+	dir := os.Getenv("XDG_DATA_HOME")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return false
+		}
+		dir = filepath.Join(home, ".local", "share")
+	}
+	return fileExists(filepath.Join(dir, "flatpak"))
+}
+
 func NeedsSudo(m Manager) bool {
 	return m.Sudo && os.Geteuid() != 0
 }
@@ -188,10 +211,20 @@ func (m Manager) Cmd(mutate bool, action []string, args ...string) *exec.Cmd {
 		}
 	}
 	argv := append(append([]string{}, action...), args...)
-	if mutate && NeedsSudo(m) {
-		argv = append([]string{"sudo", "-n"}, argv...)
+	sudo := mutate && NeedsSudo(m)
+	if sudo {
+		prefix := []string{"sudo", "-n"}
+		if len(m.Env) > 0 {
+			// sudo resets the environment, so pass the variables through env(1).
+			prefix = append(prefix, "env")
+			prefix = append(prefix, m.Env...)
+		}
+		argv = append(prefix, argv...)
 	}
 	c := exec.Command(argv[0], argv[1:]...)
+	if len(m.Env) > 0 && !sudo {
+		c.Env = append(os.Environ(), m.Env...)
+	}
 	c.Dir = m.Dir
 	return c
 }
