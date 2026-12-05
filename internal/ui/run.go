@@ -276,7 +276,7 @@ func (m *model) finishRun(err error) tea.Cmd {
 		m.statusErr = false
 	}
 	m.statusWarn = false
-	m.spinning = m.loadPkgs || m.loadInfo || m.loadUpdates
+	m.spinning = m.loadPkgs || m.loadInfo || m.loadUpdates || m.loadDeps
 	if m.quitWaiting {
 		return tea.Quit // user asked to quit; the command finished cleanly first
 	}

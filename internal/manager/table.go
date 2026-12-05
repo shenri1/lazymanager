@@ -151,6 +151,19 @@ var Table = []Manager{
 		OutdatedCol: 1,
 	},
 	{
+		Name:         "makepkg",
+		Kind:         "project",
+		Bin:          "makepkg",
+		Sudo:         true, // ask for cached credentials; makepkg itself never runs behind sudo
+		Install:      []string{"pacman", "-Syu", "--needed", "--noconfirm"},
+		Info:         []string{"pacman", "-Si"},
+		Detect:       []string{"PKGBUILD"},
+		Build:        []string{"makepkg", "-si"},
+		Requires:     []string{"pacman"},
+		ListPackages: makepkgPackages,
+		MissingDeps:  makepkgMissingDeps,
+	},
+	{
 		Name:        "npm",
 		Kind:        "project",
 		Bin:         "npm",
