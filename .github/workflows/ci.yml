@@ -29,6 +29,12 @@ jobs:
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - run: CGO_ENABLED=0 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build ./...
+  install-script:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck install.sh
+      - run: BIN_DIR="$RUNNER_TEMP/bin" sh install.sh && "$RUNNER_TEMP/bin/lazymanager" --version
   goreleaser:
     runs-on: ubuntu-latest
     steps:
