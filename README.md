@@ -4,7 +4,15 @@ A TUI package manager inspired by lazygit and lazydocker. It brings together sys
 
 ## Installation
 
-Download a binary (Linux, macOS, FreeBSD; amd64/arm64) or a `.deb`/`.rpm`/`.apk` package from the [Releases page](https://github.com/shenri1/lazymanager/releases). No Go required.
+On Linux, macOS or FreeBSD (amd64/arm64), install the latest release into `~/.local/bin`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/shenri1/lazymanager/main/install.sh | sh
+```
+
+To choose the version or the directory, set the variables on the `sh` side of the pipe: `... | VERSION=0.2.5 BIN_DIR="$HOME/bin" sh`.
+
+Or download a binary (Linux, macOS, FreeBSD; amd64/arm64) or a `.deb`/`.rpm`/`.apk` package from the [Releases page](https://github.com/shenri1/lazymanager/releases). No Go required.
 
 Or, with Go:
 
