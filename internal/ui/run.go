@@ -371,18 +371,19 @@ func (m *model) refreshRunManager() tea.Cmd {
 	var cmds []tea.Cmd
 	for _, s := range m.runSteps {
 		mgr := s.mgr
-		if seen[mgr.Name] {
+		key := mgr.Key()
+		if seen[key] {
 			continue
 		}
-		seen[mgr.Name] = true
-		delete(m.updatesCache, mgr.Name)
-		delete(m.updatesFailed, mgr.Name)
-		if hasCur && cur.Name == mgr.Name {
+		seen[key] = true
+		delete(m.updatesCache, key)
+		delete(m.updatesFailed, key)
+		if hasCur && cur.Key() == key {
 			currentRan = true
 			continue
 		}
 		if len(mgr.Outdated) > 0 {
-			cmds = append(cmds, updatesCmd(mgr, m.nextUpdSeq(mgr.Name)))
+			cmds = append(cmds, updatesCmd(mgr, m.nextUpdSeq(key)))
 		}
 	}
 	if currentRan {

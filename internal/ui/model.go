@@ -56,6 +56,7 @@ const (
 	confirmInstall
 	confirmTrust
 	confirmUndo
+	confirmCleanup
 )
 
 const everythingUpToDate = "everything is up to date"
@@ -164,6 +165,10 @@ type model struct {
 	confirmSnapshot *manager.Snapshot
 	confirmUndo     []step
 	confirmChanged  []string
+	confirmCleanup  []step
+
+	cleanSeq  int
+	loadClean bool
 
 	searchQuery string
 	search      searchState
@@ -925,6 +930,8 @@ func (m *model) managerChanged() tea.Cmd {
 	m.loadInfo = false
 	m.loadDeps = false
 	m.depsSeq++
+	m.loadClean = false
+	m.cleanSeq++
 	m.holdRunOutput = false
 	if m.filter != "" {
 		m.filter = ""

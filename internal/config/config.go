@@ -103,6 +103,7 @@ var actionOrder = []string{
 	"upgrade_all",
 	"upgrade_everything",
 	"undo",
+	"cleanup",
 	"info",
 }
 
@@ -134,6 +135,7 @@ var defaultBindings = map[string]KeyList{
 	"upgrade_all":        {"U"},
 	"upgrade_everything": {"A"},
 	"undo":               {"z"},
+	"cleanup":            {"c"},
 	"info":               {"enter"},
 }
 

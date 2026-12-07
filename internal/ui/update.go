@@ -22,11 +22,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case spinner.TickMsg:
 		var cmd tea.Cmd
 		m.spin, cmd = m.spin.Update(msg)
-		if m.scanning || m.loadPkgs || m.loadInfo || m.loadUpdates || m.running || m.search.loading {
+		if m.scanning || m.loadPkgs || m.loadInfo || m.loadUpdates || m.loadClean || m.running || m.search.loading {
 			return m, cmd
 		}
 		m.spinning = false
 		return m, nil
+
+	case cleanupMsg:
+		return m.showCleanup(msg), nil
 
 	case projectScanMsg:
 		m.scanning = false
@@ -789,6 +792,8 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case actUndo:
 		return m.prepareUndo()
+	case actCleanup:
+		return m, m.startCleanup()
 	case actRefresh:
 		m.status = "refreshing…"
 		m.statusErr = false
@@ -882,6 +887,19 @@ func (m model) handleSudoKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 	kind := m.confirm
+	if kind == confirmCleanup {
+		// The preview can be longer than the panel.
+		switch m.keys.action(key) {
+		case actUp:
+			m.details.LineUp(1)
+		case actDown:
+			m.details.LineDown(1)
+		case actPageUp:
+			m.details.ViewUp()
+		case actPageDown:
+			m.details.ViewDown()
+		}
+	}
 	if key != "y" && key != "Y" {
 		if key == "n" || key == "N" || key == "esc" {
 			m.confirm = confirmNone
@@ -892,6 +910,7 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 			m.confirmSnapshot = nil
 			m.confirmUndo = nil
 			m.confirmChanged = nil
+			m.confirmCleanup = nil
 			m.status = "cancelled"
 		}
 		return m, nil
@@ -910,6 +929,11 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 		m.statusErr = false
 		m.statusWarn = false
 		return m, m.managerChanged()
+	}
+	if kind == confirmCleanup {
+		steps := m.confirmCleanup
+		m.confirmCleanup = nil
+		return m, m.startMutation("cleanup", steps)
 	}
 	if kind == confirmUndo {
 		snap := m.confirmSnapshot

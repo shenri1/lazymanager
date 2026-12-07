@@ -64,6 +64,7 @@ Project commands are only run after the directory is trusted. Selecting an untru
 | `u` | Upgrades the selected package or update (confirmation required) |
 | `U` | Upgrades all packages (confirmation required) |
 | `A` | Upgrades everything: all system managers with pending updates |
+| `c` | Cleans orphan packages and cache of `apt`, `dnf`, `pacman` or `brew` (preview and confirmation) |
 | `z` | Undoes the last project operation (confirmation required) |
 | `r` | Reloads packages and updates for the current manager |
 | `enter` | Loads package or update details |
@@ -122,6 +123,19 @@ Press `z` to undo the last operation of the selected project manager. A confirma
 Rollback does not undo install scripts that already ran. If a malicious package ran code, rotate tokens and credentials separately.
 
 System managers are out of scope.
+
+## Cleanup
+
+Press `c` to clean the selected system manager. lazymanager first runs a read-only preview and shows in Details what will be removed and the exact commands. Nothing runs until you confirm.
+
+| Manager | Preview | Cleanup |
+| --- | --- | --- |
+| `apt` | `apt-get -s autoremove` | `apt-get autoremove`, `apt-get clean` |
+| `dnf` | `dnf repoquery --unneeded` | `dnf autoremove`, `dnf clean packages` |
+| `pacman` | `pacman -Qdtq`, `pacman -Rns --print` | `pacman -Rns`, `paccache -r` (needs `pacman-contrib`) |
+| `brew` | `brew autoremove -n`, `brew cleanup -n` | `brew autoremove`, `brew cleanup` |
+
+Cleaning the cache removes package files that could be used to downgrade.
 
 ## Security Checks
 

@@ -541,6 +541,8 @@ func (m model) statusBar() string {
 			text = "Install " + m.confirmAt + "?"
 		case confirmTrust:
 			text = "Trust project " + m.confirmAt + "? Project commands may run code from there"
+		case confirmCleanup:
+			text = "Run cleanup? See the preview in Details"
 		case confirmUndo:
 			text = m.undoStatus()
 		}
