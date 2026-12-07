@@ -52,6 +52,34 @@ type runMsg struct {
 	command   *history.Entry
 }
 
+// runBatchMsg carries the segments received within one frame, so that long
+// output is redrawn once per frame instead of once per line.
+type runBatchMsg []runMsg
+
+const runFrame = time.Second / 60
+
+// applyRun adds a batch of segments to the live output and redraws once.
+func (m model) applyRun(batch runBatchMsg) (tea.Model, tea.Cmd) {
+	if !m.running {
+		return m, nil
+	}
+	for _, msg := range batch {
+		if msg.command != nil {
+			m.addCommand(*msg.command)
+		}
+		if msg.done {
+			m.renderRun()
+			return m, m.finishRun(msg.err)
+		}
+		if msg.command == nil {
+			m.runLastOutput = time.Now()
+		}
+		m.runLines = appendOutput(m.runLines, msg.text, msg.overwrite)
+	}
+	m.renderRun()
+	return m, tea.Batch(waitRun(m.runCh), m.armRunIdle())
+}
+
 // runIdleMsg asks whether the run has been silent for runIdleTimeout. gen
 // scopes the check to one run.
 type runIdleMsg struct {
@@ -300,15 +328,28 @@ func readRunStream(r io.Reader, ch chan<- runMsg) {
 	}
 }
 
-// waitRun returns the next stream segment. It is re-issued after every
-// segment until the run-done message arrives.
+// waitRun waits for output, then collects what else arrives during one frame.
+// It is re-issued after every batch until the run-done message arrives.
 func waitRun(ch <-chan runMsg) tea.Cmd {
 	return func() tea.Msg {
 		msg, ok := <-ch
 		if !ok {
-			return runMsg{done: true}
+			return runBatchMsg{{done: true}}
 		}
-		return msg
+		batch := runBatchMsg{msg}
+		frame := time.After(runFrame)
+		for !batch[len(batch)-1].done && len(batch) < maxRunLines {
+			select {
+			case msg, ok := <-ch:
+				if !ok {
+					return append(batch, runMsg{done: true})
+				}
+				batch = append(batch, msg)
+			case <-frame:
+				return batch
+			}
+		}
+		return batch
 	}
 }
 
@@ -325,6 +366,7 @@ func (m *model) finishRun(err error) tea.Cmd {
 	m.runCh = nil
 	m.runErr = err
 	m.runDone = true
+	m.pkgCache, m.infoCache, m.pkgCached = nil, nil, false
 	if err != nil && len(m.runLines) == 0 {
 		m.runLines = []string{err.Error()}
 		m.renderRun()
@@ -383,7 +425,7 @@ func (m *model) refreshRunManager() tea.Cmd {
 			continue
 		}
 		if len(mgr.Outdated) > 0 {
-			cmds = append(cmds, updatesCmd(mgr, m.nextUpdSeq(key)))
+			cmds = append(cmds, background(updatesCmd(mgr, m.nextUpdSeq(key))))
 		}
 	}
 	if currentRan {

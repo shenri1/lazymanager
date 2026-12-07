@@ -112,6 +112,10 @@ pip has no native "upgrade all": `U` upgrades the packages listed in the Updates
 
 Other managers remain available for all their supported operations but display a message indicating that update listing is unsupported.
 
+## Caching
+
+Package details load after the cursor rests for a moment and are kept in memory. Returning to a manager shows its last package list at once, marked `(cached)`, while it reloads in the background. `r` and any install, remove or upgrade discard these caches.
+
 ## Rollback
 
 Before every install, remove or upgrade on a project manager, lazymanager saves a copy of that directory's manifest and lockfiles under the user cache directory (`~/.cache/lazymanager/rollback/<hash of the directory>/` on Linux). Only the last operation is kept per directory. The JSON metadata records the operation, its time and the SHA-256 of the files after the operation.

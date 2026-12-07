@@ -108,6 +108,9 @@ func (m model) View() string {
 	if m.filter != "" {
 		pkgTitle += " /" + m.filter
 	}
+	if m.pkgCached {
+		pkgTitle += " (cached)"
+	}
 	pkgTitle = m.styles.titleWith(m.styles.icons.packages, pkgTitle)
 	pkgBody := m.packageLines(innerLeft, l.pkgH-3)
 	pkgPanel := m.renderPanel(pkgTitle, pkgBody, l.leftW, l.pkgH, m.focus == focusPackages, m.loadPkgs, m.spin.View(), m.styles.title)

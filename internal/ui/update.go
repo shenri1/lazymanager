@@ -76,6 +76,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		current := ok && msg.key == mgr.Key()
 		if msg.err == nil && (!current || msg.seq == m.pkgSeq) {
 			m.setInstalled(msg.key, msg.pkgs)
+			if !m.running {
+				if m.pkgCache == nil {
+					m.pkgCache = make(map[string][]manager.Package)
+				}
+				m.pkgCache[msg.key] = msg.pkgs
+			}
 		}
 		if !current || msg.seq != m.pkgSeq {
 			return m, nil // another manager, or superseded by a newer request
@@ -83,6 +89,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loadPkgs = false
 		hold := m.holdRunOutput
 		m.holdRunOutput = false
+		wasCached := m.pkgCached
+		m.pkgCached = false
+		if msg.err != nil && wasCached {
+			m.status = msg.manager + ": reload failed, showing cached list: " + firstLine(msg.err.Error())
+			m.statusErr = true
+			m.statusWarn = false
+			return m, nil
+		}
 		if msg.err != nil {
 			m.packages = nil
 			m.filtered = nil
@@ -95,13 +109,24 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		selected := ""
+		if p, ok := m.currentPackage(); ok && wasCached {
+			selected = p.Name
+		}
 		m.packages = msg.pkgs
 		m.applyFilter()
+		for i, p := range m.filtered {
+			if p.Name == selected {
+				m.pCursor = i
+				break
+			}
+		}
 		if m.status == "refreshing packages…" || m.status == "refreshing…" {
 			m.status = ""
 		}
 		if len(m.filtered) > 0 {
-			if hold {
+			// Details already follows the cached selection; leave it alone.
+			if p, _ := m.currentPackage(); hold || (wasCached && p.Name == selected) {
 				return m, nil
 			}
 			return m, m.packageChanged()
@@ -270,8 +295,21 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.confirmDeps = msg.deps
 		return m, nil
 
+	case infoDueMsg:
+		if msg.seq != m.infoSeq || msg.pkg != m.infoPkg || m.running {
+			return m, nil
+		}
+		return m, infoCmd(msg.mgr, msg.pkg)
+
 	case infoMsg:
-		if msg.pkg != m.infoPkg || m.running {
+		if msg.err == nil && !m.running {
+			if m.infoCache == nil {
+				m.infoCache = make(map[string]string)
+			}
+			m.infoCache[infoKey(msg.key, msg.pkg)] = msg.text
+		}
+		mgr, ok := m.currentManager()
+		if !ok || mgr.Key() != msg.key || msg.pkg != m.infoPkg || m.running {
 			return m, nil // stale response (spinner keeps going), or the run owns Details
 		}
 		m.loadInfo = false
@@ -282,14 +320,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusWarn = false
 			text = msg.err.Error() + "\n\n" + text
 		}
-		if advisory := m.securityDetails(msg.pkg); advisory != "" {
-			if strings.TrimSpace(text) == "" {
-				text = advisory
-			} else {
-				text = advisory + "\n\n" + text
-			}
-		}
-		m.setDetails("Details: "+msg.pkg, text)
+		m.showInfo(msg.pkg, text)
 		return m, nil
 
 	case searchMsg:
@@ -414,21 +445,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.beginRun(label, steps)
 
 	case runMsg:
-		if !m.running {
-			return m, nil
-		}
-		if msg.command != nil {
-			m.addCommand(*msg.command)
-		}
-		if msg.done {
-			return m, m.finishRun(msg.err)
-		}
-		if msg.command == nil {
-			m.runLastOutput = time.Now()
-		}
-		m.runLines = appendOutput(m.runLines, msg.text, msg.overwrite)
-		m.renderRun()
-		return m, tea.Batch(waitRun(m.runCh), m.armRunIdle())
+		return m.applyRun(runBatchMsg{msg})
+
+	case runBatchMsg:
+		return m.applyRun(msg)
 
 	case runIdleMsg:
 		if !m.running || msg.gen != m.runGen {
@@ -799,7 +819,9 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.statusErr = false
 		m.statusWarn = false
 		var sec tea.Cmd
+		m.infoCache = nil
 		if mgr, ok := m.currentManager(); ok {
+			delete(m.pkgCache, mgr.Key())
 			sec = m.securityScan(mgr, m.updates)
 		}
 		return m, tea.Batch(m.startPackages(true), m.startUpdates(true), sec)
