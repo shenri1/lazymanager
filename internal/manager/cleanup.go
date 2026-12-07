@@ -89,7 +89,7 @@ func (m Manager) PlanCleanup() (CleanupPlan, error) {
 		out, err := m.preview("pacman", "-Qdtq")
 		// Exit status 1 with no output means there are no orphans.
 		var ee *exec.ExitError
-		if err != nil && !(errors.As(err, &ee) && ee.ExitCode() == 1 && strings.TrimSpace(out) == "") {
+		if err != nil && (!errors.As(err, &ee) || ee.ExitCode() != 1 || strings.TrimSpace(out) != "") {
 			return CleanupPlan{}, err
 		}
 		orphans := strings.Fields(out)

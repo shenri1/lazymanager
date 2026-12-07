@@ -891,13 +891,13 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 		// The preview can be longer than the panel.
 		switch m.keys.action(key) {
 		case actUp:
-			m.details.LineUp(1)
+			m.details.ScrollUp(1)
 		case actDown:
-			m.details.LineDown(1)
+			m.details.ScrollDown(1)
 		case actPageUp:
-			m.details.ViewUp()
+			m.details.PageUp()
 		case actPageDown:
-			m.details.ViewDown()
+			m.details.PageDown()
 		}
 	}
 	if key != "y" && key != "Y" {
