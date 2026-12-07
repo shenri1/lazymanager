@@ -167,6 +167,12 @@ type model struct {
 	confirmChanged  []string
 	confirmCleanup  []step
 
+	// In-memory caches, discarded after every mutation.
+	pkgCache  map[string][]manager.Package // manager key -> installed packages
+	infoCache map[string]string            // infoKey -> package details
+	pkgCached bool                         // the list shown is cached, a reload is pending
+	infoSeq   int                          // latest debounced info request
+
 	cleanSeq  int
 	loadClean bool
 
@@ -227,6 +233,7 @@ type projectScanMsg struct {
 }
 
 type infoMsg struct {
+	key  string // manager key
 	pkg  string
 	text string
 	err  error
@@ -383,7 +390,7 @@ func (m model) Init() tea.Cmd {
 		if hasCur && mgr.Key() == cur.Key() {
 			continue
 		}
-		cmds = append(cmds, updatesCmd(mgr, 0))
+		cmds = append(cmds, background(updatesCmd(mgr, 0)))
 	}
 	// Security checks run in the background for system managers and for the
 	// selected project manager only; project commands need trust first.
@@ -485,15 +492,67 @@ func (m *model) nextUpdSeq(name string) int {
 	return m.updSeq[name]
 }
 
+// backgroundSlot lets one prefetch listing run at a time, besides the two
+// listings of the selected manager.
+var backgroundSlot = make(chan struct{}, 1)
+
+func background(cmd tea.Cmd) tea.Cmd {
+	return func() tea.Msg {
+		backgroundSlot <- struct{}{}
+		defer func() { <-backgroundSlot }()
+		return cmd()
+	}
+}
+
+// infoDelay is how long the cursor must rest before details are loaded.
+const infoDelay = 150 * time.Millisecond
+
+type infoDueMsg struct {
+	seq int
+	mgr manager.Manager
+	pkg string
+}
+
+func infoKey(managerKey, pkg string) string { return managerKey + "\x00" + pkg }
+
+// loadInfoFor shows the details of pkg: at once when cached, otherwise after
+// infoDelay, so that moving the cursor does not start one process per row.
+func (m *model) loadInfoFor(mgr manager.Manager, pkg, title string) tea.Cmd {
+	m.holdRunOutput = false
+	m.infoPkg = pkg
+	m.infoSeq++
+	if text, ok := m.infoCache[infoKey(mgr.Key(), pkg)]; ok {
+		m.loadInfo = false
+		m.showInfo(pkg, text)
+		return nil
+	}
+	m.loadInfo = true
+	m.setDetails(title, "loading info…")
+	due := infoDueMsg{seq: m.infoSeq, mgr: mgr, pkg: pkg}
+	return tea.Batch(m.ensureSpin(), tea.Tick(infoDelay, func(time.Time) tea.Msg { return due }))
+}
+
+// showInfo puts the details of pkg, preceded by its security advisory.
+func (m *model) showInfo(pkg, text string) {
+	if advisory := m.securityDetails(pkg); advisory != "" {
+		if strings.TrimSpace(text) == "" {
+			text = advisory
+		} else {
+			text = advisory + "\n\n" + text
+		}
+	}
+	m.setDetails("Details: "+pkg, text)
+}
+
 func infoCmd(mgr manager.Manager, pkg string) tea.Cmd {
 	if len(mgr.Info) == 0 {
 		return func() tea.Msg {
-			return infoMsg{pkg: pkg, err: fmt.Errorf("%s does not support info", mgr.Name)}
+			return infoMsg{key: mgr.Key(), pkg: pkg, err: fmt.Errorf("%s does not support info", mgr.Name)}
 		}
 	}
 	return func() tea.Msg {
 		out, err := manager.Run(mgr.Cmd(false, mgr.Info, pkg))
-		return infoMsg{pkg: pkg, text: out, err: err}
+		return infoMsg{key: mgr.Key(), pkg: pkg, text: out, err: err}
 	}
 }
 
@@ -877,8 +936,10 @@ func (m *model) startPackages(quiet bool) tea.Cmd {
 	if !ok || !m.canRun(mgr) {
 		return nil
 	}
-	m.packages = nil
-	m.filtered = nil
+	cached, hit := m.pkgCache[mgr.Key()]
+	m.packages = cached
+	m.pkgCached = hit
+	m.applyFilter()
 	m.pCursor = 0
 	m.loadPkgs = true
 	if !quiet {
@@ -931,6 +992,7 @@ func (m *model) managerChanged() tea.Cmd {
 	m.loadDeps = false
 	m.depsSeq++
 	m.loadClean = false
+	m.pkgCached = false
 	m.cleanSeq++
 	m.holdRunOutput = false
 	if m.filter != "" {
@@ -956,6 +1018,9 @@ func (m *model) managerChanged() tea.Cmd {
 		return nil
 	}
 	pkgs := m.startPackages(false)
+	if m.pkgCached {
+		pkgs = tea.Batch(pkgs, m.packageChanged())
+	}
 	updates := m.startUpdates(false)
 	sec := m.securityScan(mgr, m.updates)
 	return tea.Batch(pkgs, updates, sec)
@@ -978,11 +1043,7 @@ func (m *model) packageChanged() tea.Cmd {
 	if !ok || !m.canRun(mgr) {
 		return nil
 	}
-	m.holdRunOutput = false
-	m.infoPkg = pkg.Name
-	m.loadInfo = true
-	m.setDetails("Details", "loading info…")
-	return tea.Batch(m.ensureSpin(), infoCmd(mgr, pkg.Name))
+	return m.loadInfoFor(mgr, pkg.Name, "Details")
 }
 
 // updateInfo loads information for the selected update. While a mutation is
@@ -1005,11 +1066,7 @@ func (m *model) updateInfo() tea.Cmd {
 	if !ok {
 		return nil
 	}
-	m.holdRunOutput = false
-	m.infoPkg = pkg.Name
-	m.loadInfo = true
-	m.setDetails("Details: "+pkg.Name, "loading info…")
-	return tea.Batch(m.ensureSpin(), infoCmd(mgr, pkg.Name))
+	return m.loadInfoFor(mgr, pkg.Name, "Details: "+pkg.Name)
 }
 
 // infoIfChanged loads info when filtering moved the selection to another
