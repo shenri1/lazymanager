@@ -19,11 +19,12 @@ const (
 )
 
 type Config struct {
-	Theme      ThemeConfig        `toml:"theme"`
-	GUI        GUIConfig          `toml:"gui"`
-	Keybinding map[string]KeyList `toml:"keybinding"`
-	Managers   ManagersConfig     `toml:"managers"`
-	Security   SecurityConfig     `toml:"security"`
+	Theme          ThemeConfig        `toml:"theme"`
+	GUI            GUIConfig          `toml:"gui"`
+	Keybinding     map[string]KeyList `toml:"keybinding"`
+	Managers       ManagersConfig     `toml:"managers"`
+	Security       SecurityConfig     `toml:"security"`
+	CustomCommands []CustomCommand    `toml:"custom_commands"`
 }
 
 type ThemeConfig struct {
@@ -284,6 +285,7 @@ func (c *Config) normalize() []string {
 	c.Managers.Disabled = disabled
 
 	warnings = append(warnings, c.normalizeKeybindings()...)
+	warnings = append(warnings, c.normalizeCustomCommands()...)
 	return warnings
 }
 
