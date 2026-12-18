@@ -251,7 +251,6 @@ func (m Manager) Cmd(mutate bool, action []string, args ...string) *exec.Cmd {
 // repeatedFlags take one value each, so they are repeated for every package.
 var repeatedFlags = []string{"-p", "--upgrade-package", "-droprequire"}
 
-// MultiCmd builds one mutating command that applies action to all names.
 func (m Manager) MultiCmd(action, names []string) *exec.Cmd {
 	n := len(action)
 	if n == 0 || !slices.Contains(repeatedFlags, action[n-1]) {
@@ -318,8 +317,6 @@ func HaveSudo() bool {
 	return err == nil
 }
 
-// SudoCached reports whether sudo can run without a password right now
-// (cached credentials or NOPASSWD). Runs `sudo -n true`.
 func SudoCached() bool {
 	return exec.Command("sudo", "-n", "true").Run() == nil
 }

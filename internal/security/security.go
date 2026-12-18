@@ -39,7 +39,6 @@ type Package struct {
 	Via     string
 }
 
-// Advisory is one OSV entry for a package.
 type Advisory struct {
 	ID        string   `json:"id"`
 	Summary   string   `json:"summary"`
@@ -50,7 +49,6 @@ type Advisory struct {
 	Aliases   []string `json:"aliases,omitempty"`
 }
 
-// URL returns the public OSV page for the advisory.
 func (a Advisory) URL() string {
 	return "https://osv.dev/vulnerability/" + url.PathEscape(a.ID)
 }
@@ -69,7 +67,6 @@ func (a Advisory) Rank() int {
 	}
 }
 
-// Finding is an affected package with all advisories found for it.
 type Finding struct {
 	Package    string
 	Version    string
@@ -77,7 +74,6 @@ type Finding struct {
 	Advisories []Advisory
 }
 
-// Report holds the findings of one manager.
 type Report struct {
 	Findings []Finding
 }
@@ -129,7 +125,6 @@ func (f Finding) SafeVersion() string {
 	return safe
 }
 
-// Worst returns the most urgent advisory for name.
 func (r Report) Worst(name string) (Advisory, bool) {
 	f, ok := r.For(name)
 	if !ok {
@@ -160,7 +155,6 @@ func (r Report) Counts() (malicious, vulnerable int) {
 	return malicious, vulnerable
 }
 
-// EcosystemFor maps a lazymanager manager to its OSV ecosystem.
 func EcosystemFor(managerName string) (string, bool) {
 	switch managerName {
 	case "npm", "pnpm", "yarn", "bun":

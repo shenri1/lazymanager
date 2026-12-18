@@ -206,7 +206,6 @@ func srcKey(key, arch string) (string, bool) {
 	return "", false
 }
 
-// machineArch maps the Go architecture to pacman's naming.
 func machineArch() string {
 	switch runtime.GOARCH {
 	case "amd64":

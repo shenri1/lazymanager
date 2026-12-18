@@ -99,8 +99,6 @@ func rollbackSpecFor(name string) (rollbackSpec, bool) {
 	return rollbackSpec{}, false
 }
 
-// RollbackSupported reports whether a project manager has a known manifest and
-// lockfile layout that can be restored.
 func RollbackSupported(m Manager) bool {
 	if m.Kind != "project" {
 		return false
@@ -202,7 +200,6 @@ func SnapshotBefore(m Manager, operation string) (*Snapshot, error) {
 	return snap, nil
 }
 
-// LoadSnapshot reads the last snapshot of a directory.
 func LoadSnapshot(dir string) (*Snapshot, bool) {
 	path, err := snapshotPath(dir)
 	if err != nil {
@@ -219,8 +216,6 @@ func LoadSnapshot(dir string) (*Snapshot, bool) {
 	return &snap, true
 }
 
-// RecordSnapshot stores the hashes of the saved files after a successful
-// operation, so later edits can be detected.
 func RecordSnapshot(snap *Snapshot) error {
 	if snap == nil {
 		return nil
@@ -427,7 +422,6 @@ func parsePins(lines []string) map[string]string {
 	return out
 }
 
-// PipFreezeCmd returns the command that lists installed pip packages.
 func (m Manager) PipFreezeCmd() *exec.Cmd {
 	if m.Name != "pip" || m.Bin == "" {
 		return nil
@@ -435,8 +429,6 @@ func (m Manager) PipFreezeCmd() *exec.Cmd {
 	return m.command(false, []string{m.Bin, "-m", "pip", "freeze"})
 }
 
-// PipCheckCmd returns the command that checks installed pip packages for
-// dependency conflicts.
 func (m Manager) PipCheckCmd() *exec.Cmd {
 	if m.Name != "pip" || m.Bin == "" {
 		return nil

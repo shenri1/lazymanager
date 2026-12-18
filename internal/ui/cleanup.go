@@ -15,7 +15,6 @@ type cleanupMsg struct {
 	err  error
 }
 
-// startCleanup runs the cleanup preview of the current manager in the background.
 func (m *model) startCleanup() tea.Cmd {
 	mgr, ok := m.currentManager()
 	if !ok {
@@ -46,7 +45,6 @@ func (m *model) startCleanup() tea.Cmd {
 	})
 }
 
-// showCleanup puts the preview in Details and asks for confirmation.
 func (m model) showCleanup(msg cleanupMsg) model {
 	if msg.seq != m.cleanSeq {
 		return m

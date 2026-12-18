@@ -203,7 +203,6 @@ func ThemesDir() string {
 	return filepath.Join(dir, "themes")
 }
 
-// Load reads the default config path. A missing file is not an error.
 func Load() (Config, []string) {
 	return LoadFile(Path())
 }
@@ -370,7 +369,6 @@ func (c Config) IsManagerDisabled(name string) bool {
 	return false
 }
 
-// DefaultTOML is the commented configuration printed by --print-config.
 const DefaultTOML = `# lazymanager configuration
 # Location: $XDG_CONFIG_HOME/lazymanager/config.toml
 #           (~/.config/lazymanager/config.toml by default)
@@ -421,6 +419,7 @@ upgrade = "u"
 upgrade_all = "U"
 upgrade_everything = "A"
 undo = "z"
+cleanup = "c"
 info = "enter"
 mark = "space"
 mark_range = "v"
@@ -431,7 +430,7 @@ mark_all = "ctrl+a"
 disabled = []
 # Pending updates at which the yellow warning starts.
 many_updates_threshold = 30
-# Tab to focus on startup: auto (Project inside a repository), system or project.
+# Tab to focus on startup: auto (Project inside a project), system or project.
 start_tab = "auto"
 
 [security]

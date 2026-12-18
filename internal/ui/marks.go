@@ -102,7 +102,6 @@ func (m *model) toggle(panel int, names []string) {
 	m.setMarks(panel, set)
 }
 
-// markKey handles the three marking actions on the focused panel.
 func (m *model) markKey(a action) {
 	panel := m.focus
 	if panel != focusPackages && panel != focusUpdates {
@@ -141,7 +140,6 @@ func (m *model) clearMarks() {
 	m.pkgMarks, m.updMarks, m.rangeOn = nil, nil, false
 }
 
-// pruneMarks drops the marked names that are no longer listed.
 func pruneMarks(marks map[string]bool, list []manager.Package) map[string]bool {
 	kept := make(map[string]bool, len(marks))
 	for _, p := range list {
@@ -152,8 +150,6 @@ func pruneMarks(marks map[string]bool, list []manager.Package) map[string]bool {
 	return kept
 }
 
-// confirmMarked asks to remove or upgrade all the marked items with one command
-// and lists them in Details.
 func (m *model) confirmMarked(kind confirmKind, names []string) tea.Cmd {
 	mgr, ok := m.currentManager()
 	if !ok {

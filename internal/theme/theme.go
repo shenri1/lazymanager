@@ -136,8 +136,6 @@ func (t Theme) WithOverrides(colors map[string]string) (Theme, []error) {
 	return t, errs
 }
 
-// ListUser returns the names of the user themes in dir (file names without the
-// .toml suffix), sorted.
 func ListUser(dir string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
