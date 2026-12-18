@@ -570,6 +570,8 @@ func (m model) statusBar() string {
 			text = "Run cleanup? See the preview in Details"
 		case confirmUndo:
 			text = m.undoStatus()
+		case confirmCustom:
+			text = "Run " + m.custom.label + "?"
 		}
 		if m.preview == previewFailed {
 			text = "Simulation failed. " + text
@@ -639,6 +641,8 @@ func (m model) confirmCommand() string {
 		return commandLine(mgr.MultiCmd(action, m.confirmNames))
 	}
 	switch m.confirm {
+	case confirmCustom:
+		return m.custom.line
 	case confirmRemove:
 		if mgr, ok := m.currentManager(); ok {
 			return commandLine(mgr.Cmd(true, mgr.Remove, m.confirmAt))

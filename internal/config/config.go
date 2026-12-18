@@ -19,11 +19,12 @@ const (
 )
 
 type Config struct {
-	Theme      ThemeConfig        `toml:"theme"`
-	GUI        GUIConfig          `toml:"gui"`
-	Keybinding map[string]KeyList `toml:"keybinding"`
-	Managers   ManagersConfig     `toml:"managers"`
-	Security   SecurityConfig     `toml:"security"`
+	Theme          ThemeConfig        `toml:"theme"`
+	GUI            GUIConfig          `toml:"gui"`
+	Keybinding     map[string]KeyList `toml:"keybinding"`
+	Managers       ManagersConfig     `toml:"managers"`
+	Security       SecurityConfig     `toml:"security"`
+	CustomCommands []CustomCommand    `toml:"custom_commands"`
 }
 
 type ThemeConfig struct {
@@ -284,6 +285,7 @@ func (c *Config) normalize() []string {
 	c.Managers.Disabled = disabled
 
 	warnings = append(warnings, c.normalizeKeybindings()...)
+	warnings = append(warnings, c.normalizeCustomCommands()...)
 	return warnings
 }
 
@@ -440,4 +442,15 @@ enabled = true
 # Mark updates published less than N days ago with a ⏳ and sort them last.
 # 0 disables the marker.
 min_release_age_days = 0
+
+# Your own commands, bound to a key in one panel. Built-in keys cannot be reused.
+# [[custom_commands]]
+# key = "ctrl+o"
+# context = "packages"          # managers | packages | updates
+# managers = ["npm", "pnpm"]    # empty = all
+# description = "Open on npmjs.com"
+# command = ["xdg-open", "https://www.npmjs.com/package/{{.Package}}"]
+# confirm = false
+# output = "details"            # details | none
+# shell = false                 # true: run with sh -c, always confirmed
 `

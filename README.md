@@ -37,6 +37,7 @@ lazymanager --no-project  # Only system managers
 lazymanager --theme ayu-light  # Overrides the configured theme
 lazymanager --list-themes
 lazymanager --print-config     # Prints the default config.toml
+lazymanager --validate         # Checks config.toml and shows the lines with errors
 lazymanager --version
 ```
 
@@ -86,7 +87,7 @@ Every command that lazymanager runs to change something is also appended to `~/.
 
 ## Configuration
 
-The file is `config.toml` in `$XDG_CONFIG_HOME/lazymanager` when `XDG_CONFIG_HOME` is set, otherwise in the user config directory (`~/.config/lazymanager` on Linux). It is optional, and an invalid value falls back to its default with a warning in the status bar.
+The file is `config.toml` in `$XDG_CONFIG_HOME/lazymanager` when `XDG_CONFIG_HOME` is set, otherwise in the user config directory (`~/.config/lazymanager` on Linux). It is optional, and an invalid value falls back to its default with a warning in the status bar. After editing it, run `lazymanager --validate`.
 
 ```sh
 lazymanager --print-config  # Every option with its default and a comment
@@ -97,6 +98,33 @@ lazymanager --print-config  # Every option with its default and a comment
 - `[keybinding]`: one key or a list per action.
 - `[managers]`: hidden managers, the pending-update warning threshold and the initial tab.
 - `[security]`: see [Security Checks](#security-checks).
+
+### Custom commands
+
+Bind your own commands to a key in one panel. They are listed in the help (`?`).
+
+```toml
+[[custom_commands]]
+key = "ctrl+o"
+context = "packages"          # managers | packages | updates
+managers = ["npm", "pnpm"]    # empty = all
+description = "Open on npmjs.com"
+command = ["xdg-open", "https://www.npmjs.com/package/{{.Package}}"]
+confirm = false
+output = "none"               # details (default) | none
+```
+
+| Variable | Value | Contexts |
+| --- | --- | --- |
+| `{{.Manager}}` | Manager name | all |
+| `{{.Dir}}` | Project directory, or the inspected one for system managers | all |
+| `{{.Package}}` | Selected package | `packages`, `updates` |
+| `{{.Version}}` | Installed version | `packages`, `updates` |
+| `{{.NewVersion}}` | Version available | `updates` |
+
+`command` is a list of arguments run without a shell, and each variable stays inside one argument. For pipes or `&&`, set `shell = true`: the items are joined and run with `sh -c`, after a confirmation. The values then reach the shell as environment variables, so do not put a variable inside single quotes.
+
+lazymanager never adds `sudo`; write it in `command` if you need it. With `output = "none"` the lists are not reloaded, so press `r` if the command changed them. Commands are read only from your `config.toml`, never from the inspected repository, and a project must be trusted before one runs in it.
 
 User themes are TOML files in the `themes` subdirectory. `extends` starts from another theme, and `[colors]` accepts `#RRGGBB`, ANSI indexes `0`-`15` or an empty string to keep the terminal color.
 
