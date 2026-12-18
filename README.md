@@ -135,6 +135,10 @@ User themes are TOML files in the `themes` subdirectory. `extends` starts from a
 
 It uses `xdg-open` on Linux and FreeBSD and `open` on macOS. Over SSH or without a graphical session, the address is shown in Details and sent to the clipboard of terminals that support OSC 52.
 
+## Upgrades
+
+For `npm`, `pnpm`, `yarn` and `bun`, upgrading a pending update installs the latest version listed, even outside the range in `package.json`, and rewrites that range. The command is shown before it runs.
+
 ## Search
 
 Language package searches use the registries directly: npm (also pnpm, yarn and bun), crates.io (cargo), Packagist (composer), RubyGems (bundle) and PyPI (pip, uv and poetry; exact-name lookup). Go has no registry search because pkg.go.dev exposes no stable public API; in the global search it accepts a module path for `go install <module>@latest`.

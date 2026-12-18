@@ -18,3 +18,27 @@ func TestParseListEmptyGemfile(t *testing.T) {
 		t.Errorf("got %#v", got)
 	}
 }
+
+func TestUpgradeReachesListedVersion(t *testing.T) {
+	var npm Manager
+	for _, m := range Table {
+		if m.Name == "npm" {
+			npm = m
+		}
+	}
+	pending := []Package{{Name: "is-odd", Version: "3.0.1"}}
+	got := npm.UpgradeCmd([]string{"is-odd"}, pending).Args[1:]
+	if want := []string{"install", "is-odd@latest"}; !slices.Equal(got, want) {
+		t.Errorf("pending: %q", got)
+	}
+	got = npm.UpgradeCmd([]string{"is-odd", "transitive"}, pending).Args[1:]
+	if want := []string{"update", "is-odd", "transitive"}; !slices.Equal(got, want) {
+		t.Errorf("not pending: %q", got)
+	}
+	if want := []string{"npm", "install", "is-odd@latest"}; !slices.Equal(npm.UpgradeAllArgv(pending), want) {
+		t.Errorf("all: %q", npm.UpgradeAllArgv(pending))
+	}
+	if !slices.Equal(npm.UpgradeAllArgv(nil), npm.UpgradeAll) {
+		t.Errorf("nothing pending: %q", npm.UpgradeAllArgv(nil))
+	}
+}

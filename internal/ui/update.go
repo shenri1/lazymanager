@@ -1115,7 +1115,11 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 			verb, action = "remove", mgr.Remove
 		}
 		label := verb + " " + strings.Join(names, ", ")
-		return m, m.startMutation(label, []step{{mgr: mgr, cmd: mgr.MultiCmd(action, names)}})
+		cmd := mgr.MultiCmd(action, names)
+		if kind == confirmUpgrade {
+			cmd = mgr.UpgradeCmd(names, m.updatesCache[mgr.Key()])
+		}
+		return m, m.startMutation(label, []step{{mgr: mgr, cmd: cmd}})
 	}
 	switch kind {
 	case confirmRemove:
@@ -1129,7 +1133,7 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 			}
 		}
 		label := "upgrade " + m.confirmAt
-		return m, m.startMutation(label, []step{{mgr: mgr, cmd: mgr.Cmd(true, mgr.Upgrade, m.confirmAt)}})
+		return m, m.startMutation(label, []step{{mgr: mgr, cmd: mgr.UpgradeCmd([]string{m.confirmAt}, m.updatesCache[mgr.Key()])}})
 	case confirmUpgradeAll:
 		argv := mgr.UpgradeAllArgv(m.updatesCache[mgr.Key()])
 		if len(argv) == 0 {

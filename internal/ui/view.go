@@ -634,11 +634,10 @@ func (m model) confirmTarget() string {
 
 func (m model) confirmCommand() string {
 	if mgr, ok := m.currentManager(); ok && len(m.confirmNames) > 0 {
-		action := mgr.Upgrade
 		if m.confirm == confirmRemove {
-			action = mgr.Remove
+			return commandLine(mgr.MultiCmd(mgr.Remove, m.confirmNames))
 		}
-		return commandLine(mgr.MultiCmd(action, m.confirmNames))
+		return commandLine(mgr.UpgradeCmd(m.confirmNames, m.updatesCache[mgr.Key()]))
 	}
 	switch m.confirm {
 	case confirmCustom:
@@ -654,7 +653,7 @@ func (m model) confirmCommand() string {
 					return commandLine(cmd)
 				}
 			}
-			return commandLine(mgr.Cmd(true, mgr.Upgrade, m.confirmAt))
+			return commandLine(mgr.UpgradeCmd([]string{m.confirmAt}, m.updatesCache[mgr.Key()]))
 		}
 	case confirmUpgradeAll:
 		if mgr, ok := m.currentManager(); ok {
