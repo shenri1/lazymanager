@@ -48,7 +48,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.projectManagers = mergeProjectManagers(m.projectManagers, msg.managers)
 		}
 		if m.startAuto && !m.tabChosen && len(m.projectManagers) > 0 && m.mgrTab != tabProject {
-			return m, m.setTab(tabProject)
+			if m.autoProject {
+				return m, m.setTab(tabProject)
+			}
+			if m.status == "" {
+				m.status = "projects found in subfolders — " + m.keys.keysLabel(actNextTab) + " to view"
+			}
 		}
 		if m.mgrTab != tabProject {
 			return m, nil
