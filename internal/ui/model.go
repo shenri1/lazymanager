@@ -92,6 +92,11 @@ type model struct {
 	allUpdates   []manager.Package
 	updFilter    string
 	updCursor    int
+	updatesCache map[string][]manager.Package
+	updatesErr   string
+	updateWarned map[string]bool
+	loadUpdates  bool
+	installed    map[string]map[string]bool // manager -> installed names
 
 	// Marked package names and the range being selected (see marks.go).
 	pkgMarks     map[string]bool
@@ -100,11 +105,6 @@ type model struct {
 	rangePanel   int
 	rangeAnchor  string
 	confirmNames []string // packages of a remove or upgrade of marked items
-	updatesCache map[string][]manager.Package
-	updatesErr   string
-	updateWarned map[string]bool
-	loadUpdates  bool
-	installed    map[string]map[string]bool // manager -> installed names
 
 	// Managers whose last update listing failed; distinct from "still pending".
 	updatesFailed map[string]string // manager -> first line of the error
