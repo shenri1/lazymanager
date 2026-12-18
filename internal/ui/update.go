@@ -546,6 +546,7 @@ func (m model) requestQuit() (tea.Model, tea.Cmd) {
 
 func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
+	m.startWarning = ""
 	if key == "ctrl+c" {
 		return m.requestQuit()
 	}

@@ -116,6 +116,9 @@ type model struct {
 
 	custom *customRun // custom command waiting for confirmation
 
+	// Shown until the first key, so that background results cannot hide it.
+	startWarning string
+
 	// Managers whose last update listing failed; distinct from "still pending".
 	updatesFailed map[string]string // manager -> first line of the error
 
@@ -341,6 +344,7 @@ func New(cwd string, managers []manager.Manager, opts ...Options) model {
 	if len(o.Warnings) > 0 {
 		m.status = strings.Join(o.Warnings, " · ")
 		m.statusWarn = true
+		m.startWarning = m.status
 	}
 	m.scanDeferred = !o.NoProject && start != "project" && manager.BroadDir(cwd)
 	m.scanning = !o.NoProject && !m.scanDeferred

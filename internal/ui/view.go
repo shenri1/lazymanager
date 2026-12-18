@@ -584,6 +584,9 @@ func (m model) statusBar() string {
 		}
 		return fitSuffix(text, " (y/n)", m.width)
 	}
+	if m.startWarning != "" {
+		return m.styles.warn.Render(fit(m.styles.icons.warning+" "+m.startWarning, m.width))
+	}
 	if m.status != "" {
 		if m.statusErr {
 			return m.styles.err.Render(fit(m.styles.icons.error+" "+m.status, m.width))
