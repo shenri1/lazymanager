@@ -610,12 +610,12 @@ func (m model) statusBar() string {
 				k.label(actInstall), k.label(actUpgrade), k.label(actRefresh))
 			break
 		}
-		hints = fmt.Sprintf("%s move · %s mark · %s filter · %s info · %s install · %s remove · %s upgrade · %s upgrade-all · %s undo",
-			k.hint(actUp, actDown), k.label(actMark), k.label(actFilter), k.label(actInfo), k.label(actInstall),
+		hints = fmt.Sprintf("%s move · %s mark · %s filter · %s info · %s web · %s install · %s remove · %s upgrade · %s upgrade-all · %s undo",
+			k.hint(actUp, actDown), k.label(actMark), k.label(actFilter), k.label(actInfo), k.label(actOpen), k.label(actInstall),
 			k.label(actRemove), k.label(actUpgrade), k.label(actUpgradeAll), k.label(actUndo))
 	case focusUpdates:
-		hints = fmt.Sprintf("%s move · %s mark · %s filter · %s info · %s upgrade · %s upgrade-all · %s upgrade everything · %s refresh · %s focus",
-			k.hint(actUp, actDown), k.label(actMark), k.label(actFilter), k.label(actInfo), k.label(actUpgrade), k.label(actUpgradeAll),
+		hints = fmt.Sprintf("%s move · %s mark · %s filter · %s info · %s web · %s upgrade · %s upgrade-all · %s upgrade everything · %s refresh · %s focus",
+			k.hint(actUp, actDown), k.label(actMark), k.label(actFilter), k.label(actInfo), k.label(actOpen), k.label(actUpgrade), k.label(actUpgradeAll),
 			k.label(actUpgradeEverything), k.label(actRefresh), k.label(actNextPanel))
 	case focusDetails:
 		hints = fmt.Sprintf("%s scroll · %s page · %s/%s top/bottom · %s focus · %s help · %s quit",

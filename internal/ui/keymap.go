@@ -42,6 +42,7 @@ const (
 	actMark
 	actMarkRange
 	actMarkAll
+	actOpen
 )
 
 var actionByName = map[string]action{
@@ -77,6 +78,7 @@ var actionByName = map[string]action{
 	"mark":               actMark,
 	"mark_range":         actMarkRange,
 	"mark_all":           actMarkAll,
+	"open":               actOpen,
 }
 
 type keymap struct {
@@ -190,6 +192,7 @@ func helpText(k keymap) string {
 		{k.keysLabel(actCleanup), "clean orphans and cache (preview first)"},
 		{k.keysLabel(actRefresh), "refresh packages and updates"},
 		{k.keysLabel(actInfo), "load info"},
+		{k.keysLabel(actOpen), "open the package page"},
 		{k.keysLabel(actCommandLog), "command log"},
 		{k.keysLabel(actHelp), "close help"},
 		{k.keysLabel(actQuit), "quit"},

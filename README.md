@@ -75,6 +75,7 @@ Project commands are only run after the directory is trusted. Selecting an untru
 | `z` | Undoes the last project operation (confirmation required) |
 | `r` | Reloads packages and updates for the current manager |
 | `enter` | Loads package or update details |
+| `o` | Opens the web page of the package selected in Packages or Updates |
 | `@` / `5` | Shows the commands run in this session |
 | `?` | Shows help |
 | `q` / `ctrl+c` | Exits |
@@ -127,6 +128,12 @@ output = "none"               # details (default) | none
 lazymanager never adds `sudo`; write it in `command` if you need it. With `output = "none"` the lists are not reloaded, so press `r` if the command changed them. Commands are read only from your `config.toml`, never from the inspected repository, and a project must be trusted before one runs in it.
 
 User themes are TOML files in the `themes` subdirectory. `extends` starts from another theme, and `[colors]` accepts `#RRGGBB`, ANSI indexes `0`-`15` or an empty string to keep the terminal color.
+
+## Package Pages
+
+`o` opens the page of the selected package: the registry page for language managers (npm, PyPI, crates.io, pkg.go.dev, Packagist, RubyGems), or the homepage in the package metadata for `apt`, `dnf`, `zypper`, `pacman`, `makepkg` and `brew`. `apk`, `xbps`, `pkg` and `flatpak` have no page. Only `http` and `https` addresses are opened.
+
+It uses `xdg-open` on Linux and FreeBSD and `open` on macOS. Over SSH or without a graphical session, the address is shown in Details and sent to the clipboard of terminals that support OSC 52.
 
 ## Search
 
