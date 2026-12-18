@@ -5,19 +5,29 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/shenri1/lazymanager/internal/config"
+	"github.com/shenri1/lazymanager/internal/history"
 	"github.com/shenri1/lazymanager/internal/manager"
 )
 
 // customRun is a custom command with its variables filled in.
 type customRun struct {
+	label  string
+	line   string // what the user sees, with the variables of a shell command
+	mgr    manager.Manager
+	cmd    *exec.Cmd
+	silent bool // output = "none": Details is left alone
+}
+
+// customDoneMsg reports the end of a silent command.
+type customDoneMsg struct {
 	label string
-	line  string // what the user sees, with the variables of a shell command
-	mgr   manager.Manager
-	cmd   *exec.Cmd
+	entry history.Entry
+	err   error
 }
 
 var customContexts = map[int]string{
@@ -112,7 +122,9 @@ func (m *model) startCustom(cc config.CustomCommand) tea.Cmd {
 	if label == "" {
 		label = filepath.Base(argv[0])
 	}
-	run := customRun{label: label, line: line, mgr: mgr, cmd: cmd}
+	// The sudo password is asked by the run that owns Details.
+	silent := cc.Output == "none" && !mgr.Sudo
+	run := customRun{label: label, line: line, mgr: mgr, cmd: cmd, silent: silent}
 	if !cc.Confirm {
 		return m.runCustom(run)
 	}
@@ -126,5 +138,32 @@ func (m *model) startCustom(cc config.CustomCommand) tea.Cmd {
 // runCustom takes no rollback snapshot: it would replace the one of the last
 // operation, and lazymanager cannot know what the command changes.
 func (m *model) runCustom(run customRun) tea.Cmd {
+	if run.silent {
+		return silentCmd(run)
+	}
 	return m.startMutationMode(run.label, []step{{mgr: run.mgr, cmd: run.cmd, line: run.line}}, false)
+}
+
+func silentCmd(run customRun) tea.Cmd {
+	return func() tea.Msg {
+		started := time.Now()
+		err := run.cmd.Run()
+		return customDoneMsg{label: run.label, err: err, entry: history.Entry{
+			Time:     started,
+			Manager:  run.mgr.Name,
+			Command:  run.line,
+			ExitCode: exitCode(err),
+			Duration: time.Since(started),
+		}}
+	}
+}
+
+func (m *model) finishSilent(msg customDoneMsg) {
+	m.addCommand(msg.entry)
+	m.status = msg.label + ": done"
+	m.statusErr, m.statusWarn = false, false
+	if msg.err != nil {
+		m.status = msg.label + ": failed: " + msg.err.Error()
+		m.statusErr = true
+	}
 }

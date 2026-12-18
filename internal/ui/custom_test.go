@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/shenri1/lazymanager/internal/config"
+	"github.com/shenri1/lazymanager/internal/history"
 	"github.com/shenri1/lazymanager/internal/manager"
 )
 
@@ -37,5 +39,34 @@ func TestCustomCommandKey(t *testing.T) {
 	press(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")})
 	if m.confirm != confirmNone || m.custom != nil || m.running {
 		t.Fatal("n must cancel")
+	}
+}
+
+func TestCustomCommandOutput(t *testing.T) {
+	old := appendHistory
+	appendHistory = func(history.Entry) error { return nil }
+	t.Cleanup(func() { appendHistory = old })
+
+	cfg := config.Default()
+	cfg.CustomCommands = []config.CustomCommand{
+		{Key: "ctrl+n", Context: "managers", Command: []string{"false"}, Output: "none", Description: "quiet"},
+		{Key: "ctrl+o", Context: "managers", Command: []string{"true"}, Output: "details"},
+	}
+	m := New("/tmp", []manager.Manager{{Name: "apt", Kind: "system"}}, Options{Config: cfg})
+	m.focus = focusManagers
+
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlN})
+	m = next.(model)
+	if cmd == nil || m.running {
+		t.Fatal("a silent command must run without taking over Details")
+	}
+	m = update(m, cmd())
+	if len(m.cmdLog) != 1 || m.cmdLog[0].ExitCode != 1 || !m.statusErr {
+		t.Fatalf("log = %+v, status = %q", m.cmdLog, m.status)
+	}
+
+	m = update(m, tea.KeyMsg{Type: tea.KeyCtrlO})
+	if !m.running || !strings.Contains(strings.Join(m.runLines, "\n"), "$ true") {
+		t.Fatalf("running = %v, lines = %q", m.running, m.runLines)
 	}
 }

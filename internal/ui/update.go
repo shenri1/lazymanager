@@ -28,6 +28,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spinning = false
 		return m, nil
 
+	case customDoneMsg:
+		m.finishSilent(msg)
+		return m, nil
+
 	case previewMsg:
 		m.showPreview(msg)
 		return m, nil
