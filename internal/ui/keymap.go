@@ -39,6 +39,9 @@ const (
 	actUndo
 	actCleanup
 	actInfo
+	actMark
+	actMarkRange
+	actMarkAll
 )
 
 var actionByName = map[string]action{
@@ -71,6 +74,9 @@ var actionByName = map[string]action{
 	"undo":               actUndo,
 	"cleanup":            actCleanup,
 	"info":               actInfo,
+	"mark":               actMark,
+	"mark_range":         actMarkRange,
+	"mark_all":           actMarkAll,
 }
 
 type keymap struct {
@@ -100,6 +106,9 @@ func newKeymap(bindings map[string]config.KeyList) keymap {
 }
 
 func (k keymap) action(key string) action {
+	if key == " " {
+		key = "space" // config values are trimmed, so the key needs a name
+	}
 	return k.byKey[key]
 }
 
@@ -169,8 +178,11 @@ func helpText(k keymap) string {
 		{k.keysLabel(actSearch), "search remote"},
 		{k.keysLabel(actSearchGlobal), "search any registry"},
 		{k.keysLabel(actInstall), "install"},
-		{k.keysLabel(actRemove), "remove selected package"},
-		{k.keysLabel(actUpgrade), "upgrade selected package or update"},
+		{k.keysLabel(actMark), "mark or unmark a package"},
+		{k.keysLabel(actMarkRange), "start or end a range of marks"},
+		{k.keysLabel(actMarkAll), "mark or unmark all visible"},
+		{k.keysLabel(actRemove), "remove selected or marked packages"},
+		{k.keysLabel(actUpgrade), "upgrade selected or marked packages"},
 		{k.keysLabel(actUpgradeAll), "upgrade all"},
 		{k.keysLabel(actUpgradeEverything), "upgrade everything"},
 		{k.keysLabel(actUndo), "undo last project operation"},
@@ -194,6 +206,6 @@ func helpText(k keymap) string {
 		b.WriteString("\n")
 	}
 	b.WriteString("\n  mouse              click to focus/select/tab, wheel to move/scroll\n")
-	b.WriteString("  esc                cancel prompt / clear the focused filter")
+	b.WriteString("  esc                cancel prompt / clear range, filter, then marks")
 	return b.String()
 }

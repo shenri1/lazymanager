@@ -105,6 +105,9 @@ var actionOrder = []string{
 	"undo",
 	"cleanup",
 	"info",
+	"mark",
+	"mark_range",
+	"mark_all",
 }
 
 var defaultBindings = map[string]KeyList{
@@ -137,6 +140,9 @@ var defaultBindings = map[string]KeyList{
 	"undo":               {"z"},
 	"cleanup":            {"c"},
 	"info":               {"enter"},
+	"mark":               {"space"},
+	"mark_range":         {"v"},
+	"mark_all":           {"ctrl+a"},
 }
 
 func Default() Config {
@@ -416,6 +422,9 @@ upgrade_all = "U"
 upgrade_everything = "A"
 undo = "z"
 info = "enter"
+mark = "space"
+mark_range = "v"
+mark_all = "ctrl+a"
 
 [managers]
 # Managers hidden from the UI, e.g. ["flatpak", "brew"].

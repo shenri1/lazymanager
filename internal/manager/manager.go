@@ -244,6 +244,25 @@ func (m Manager) Cmd(mutate bool, action []string, args ...string) *exec.Cmd {
 	return m.command(mutate, argv)
 }
 
+// repeatedFlags take one value each, so they are repeated for every package.
+var repeatedFlags = []string{"-p", "--upgrade-package", "-droprequire"}
+
+// MultiCmd builds one mutating command that applies action to all names.
+func (m Manager) MultiCmd(action, names []string) *exec.Cmd {
+	n := len(action)
+	if n == 0 || !slices.Contains(repeatedFlags, action[n-1]) {
+		return m.Cmd(true, action, names...)
+	}
+	argv := slices.Clone(action[:n-1])
+	for _, name := range names {
+		if strings.HasPrefix(name, "-") {
+			return m.Cmd(true, action, name) // carries the refusal
+		}
+		argv = append(argv, action[n-1], name)
+	}
+	return m.command(true, argv)
+}
+
 // InstallVersionCmd pins an install to a specific version. The version comes
 // from an advisory and is validated before use; ok is false when the manager
 // cannot install a package at a chosen version.

@@ -119,6 +119,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			selected = p.Name
 		}
 		m.packages = msg.pkgs
+		m.pkgMarks = pruneMarks(m.pkgMarks, m.allPackages())
 		m.applyFilter()
 		for i, p := range m.filtered {
 			if p.Name == selected {
@@ -182,6 +183,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.setUpdates(msg.pkgs)
+		m.updMarks = pruneMarks(m.updMarks, m.allUpdates)
 		m.updCursor = 0
 		if sel != "" && len(m.updates) > 0 { // refresh: keep the selection by name, else by position
 			m.updCursor = clamp(idx, 0, len(m.updates)-1)
@@ -609,7 +611,19 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	a := m.keys.action(key)
 	if key == "esc" && a == actNone {
-		return m, m.clearFilter(m.focus)
+		filter := m.filter
+		if m.focus == focusUpdates {
+			filter = m.updFilter
+		}
+		switch {
+		case m.rangeOn && m.rangePanel == m.focus:
+			m.rangeOn = false
+		case filter != "":
+			return m, m.clearFilter(m.focus)
+		case m.focus == focusPackages || m.focus == focusUpdates:
+			m.setMarks(m.focus, nil)
+		}
+		return m, nil
 	}
 	if commandAction(a) && (a != actInfo || m.focus != focusDetails) {
 		if mgr, ok := m.currentManager(); ok && !m.canRun(mgr) {
@@ -618,6 +632,8 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	switch a {
+	case actMark, actMarkRange, actMarkAll:
+		m.markKey(a)
 	case actQuit:
 		return m.requestQuit()
 	case actHelp:
@@ -709,7 +725,13 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.input.CursorEnd()
 		return m, m.input.Focus()
 	case actRemove:
-		// Remove the item highlighted in the focused panel, never one from another.
+		// Remove the items of the focused panel, never ones from another.
+		if m.focus == focusPackages || m.focus == focusUpdates {
+			if names := m.markedNames(m.focus); len(names) > 0 {
+				m.confirmMarked(confirmRemove, names)
+				return m, nil
+			}
+		}
 		var name string
 		switch m.focus {
 		case focusPackages:
@@ -742,6 +764,14 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case actUpgrade:
 		if mgr, ok := m.currentManager(); ok && len(mgr.Build) > 0 {
 			m.confirm = confirmBuild
+			return m, nil
+		}
+		panel := focusPackages
+		if m.focus == focusUpdates {
+			panel = focusUpdates
+		}
+		if names := m.markedNames(panel); len(names) > 0 {
+			m.confirmMarked(confirmUpgrade, names)
 			return m, nil
 		}
 		if m.focus == focusUpdates {
@@ -925,8 +955,8 @@ func (m model) handleSudoKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 	kind := m.confirm
-	if kind == confirmCleanup {
-		// The preview can be longer than the panel.
+	if kind == confirmCleanup || len(m.confirmNames) > 0 {
+		// The preview or package list can be longer than the panel.
 		switch m.keys.action(key) {
 		case actUp:
 			m.details.ScrollUp(1)
@@ -949,6 +979,7 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 			m.confirmUndo = nil
 			m.confirmChanged = nil
 			m.confirmCleanup = nil
+			m.confirmNames = nil
 			m.status = "cancelled"
 		}
 		return m, nil
@@ -1030,6 +1061,15 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 	mgr, ok := m.currentManager()
 	if !ok {
 		return m, nil
+	}
+	if names := m.confirmNames; len(names) > 0 {
+		m.confirmNames = nil
+		verb, action := "upgrade", mgr.Upgrade
+		if kind == confirmRemove {
+			verb, action = "remove", mgr.Remove
+		}
+		label := verb + " " + strings.Join(names, ", ")
+		return m, m.startMutation(label, []step{{mgr: mgr, cmd: mgr.MultiCmd(action, names)}})
 	}
 	switch kind {
 	case confirmRemove:

@@ -60,8 +60,11 @@ Project commands are only run after the directory is trusted. Selecting an untru
 | `s` | Searches the selected manager's registry (or its CLI) |
 | `S` | Searches any supported registry, even outside a project |
 | `i` | Installs one or more packages (space-separated, e.g. `htop btop`) or the selected search result |
-| `d` | Removes the selected package (confirmation required) |
-| `u` | Upgrades the selected package or update (confirmation required) |
+| `space` | Marks or unmarks the package in Packages or Updates |
+| `v` | Starts or ends a range of marks |
+| `ctrl+a` | Marks or unmarks all visible packages |
+| `d` | Removes the selected or marked packages with one command (confirmation required) |
+| `u` | Upgrades the selected or marked packages with one command (confirmation required) |
 | `U` | Upgrades all packages (confirmation required) |
 | `A` | Upgrades everything: all system managers with pending updates |
 | `c` | Cleans orphan packages and cache of `apt`, `dnf`, `pacman` or `brew` (preview and confirmation) |

@@ -92,6 +92,14 @@ type model struct {
 	allUpdates   []manager.Package
 	updFilter    string
 	updCursor    int
+
+	// Marked package names and the range being selected (see marks.go).
+	pkgMarks     map[string]bool
+	updMarks     map[string]bool
+	rangeOn      bool
+	rangePanel   int
+	rangeAnchor  string
+	confirmNames []string // packages of a remove or upgrade of marked items
 	updatesCache map[string][]manager.Package
 	updatesErr   string
 	updateWarned map[string]bool
@@ -881,7 +889,8 @@ func (m model) currentUpdate() (manager.Package, bool) {
 	return m.updates[m.updCursor], true
 }
 
-func (m *model) applyFilter() {
+// allPackages is the Packages list before filtering.
+func (m model) allPackages() []manager.Package {
 	base := m.packages
 	if mgr, ok := m.currentManager(); ok {
 		if extra := m.extraSecurityPackages(mgr.Key()); len(extra) > 0 {
@@ -889,7 +898,11 @@ func (m *model) applyFilter() {
 			sort.SliceStable(base, func(i, j int) bool { return base[i].Name < base[j].Name })
 		}
 	}
-	m.filtered = filterPackages(base, m.filter)
+	return base
+}
+
+func (m *model) applyFilter() {
+	m.filtered = filterPackages(m.allPackages(), m.filter)
 	if m.pCursor >= len(m.filtered) {
 		m.pCursor = len(m.filtered) - 1
 	}
@@ -1027,6 +1040,7 @@ func (m *model) managerChanged() tea.Cmd {
 		m.input.SetValue("")
 	}
 	m.updFilter = ""
+	m.clearMarks()
 	if !m.running {
 		m.setDetails("Details", "")
 	}
@@ -1058,8 +1072,8 @@ func (m *model) managerChanged() tea.Cmd {
 // mutation is running the Details panel keeps the live output.
 func (m *model) packageChanged() tea.Cmd {
 	pkg, ok := m.currentPackage()
-	if !ok {
-		return nil
+	if !ok || (m.confirm != confirmNone && len(m.confirmNames) > 0) {
+		return nil // Details lists the packages being confirmed
 	}
 	if m.running {
 		m.status = "running…"

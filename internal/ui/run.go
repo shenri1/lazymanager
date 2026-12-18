@@ -177,6 +177,7 @@ func (m *model) clearPending() {
 // failed step does not stop the next ones.
 func (m *model) beginRun(label string, steps []step) tea.Cmd {
 	m.clearPending()
+	m.clearMarks()
 	m.running = true
 	m.runLabel = label
 	m.runSteps = steps
