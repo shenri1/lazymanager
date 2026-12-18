@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,6 +60,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusErr = false
 			m.statusWarn = true
 		}
+		msg.managers = slices.DeleteFunc(msg.managers, func(mgr manager.Manager) bool {
+			return m.cfg.IsManagerDisabled(mgr.Name)
+		})
 		if len(msg.managers) > 0 {
 			m.projectManagers = mergeProjectManagers(m.projectManagers, msg.managers)
 		}

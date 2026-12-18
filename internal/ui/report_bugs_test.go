@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/shenri1/lazymanager/internal/config"
 	"github.com/shenri1/lazymanager/internal/manager"
 )
 
@@ -28,5 +29,15 @@ func TestStartupWarningSurvivesBackgroundStatus(t *testing.T) {
 	m = update(m, tea.KeyMsg{Type: tea.KeyTab})
 	if bar := m.statusBar(); strings.Contains(bar, "unknown theme") {
 		t.Errorf("after a key, bar = %q", bar)
+	}
+}
+
+func TestScanHonorsDisabledManagers(t *testing.T) {
+	cfg := config.Default()
+	cfg.Managers.Disabled = []string{"npm"}
+	m := New("/tmp", nil, Options{Config: cfg})
+	m = update(m, projectScanMsg{managers: []manager.Manager{{Name: "npm", Kind: "project"}}})
+	if len(m.projectManagers) != 0 {
+		t.Errorf("managers = %v", m.projectManagers)
 	}
 }
