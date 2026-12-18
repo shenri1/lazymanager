@@ -88,8 +88,8 @@ type runIdleMsg struct {
 type step struct {
 	mgr      manager.Manager
 	cmd      *exec.Cmd
-	snapshot bool // save the project state before running
-	pipCheck bool // run "pip check" after a successful pip mutation
+	snapshot bool   // save the project state before running
+	pipCheck bool   // run "pip check" after a successful pip mutation
 	line     string // shown instead of the command line when set
 }
 
