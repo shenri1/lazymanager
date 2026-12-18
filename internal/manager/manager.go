@@ -37,6 +37,11 @@ type Manager struct {
 
 	// ParseUpdates reads Outdated's stdout; nil = ParseOutdated with OutdatedCol.
 	ParseUpdates func(string) ([]Package, error)
+	// UpgradeLatest replaces Upgrade for pending updates when Upgrade stays
+	// within the manifest range. LatestSuffix is appended to each name.
+	UpgradeLatest []string
+	LatestSuffix  string
+
 	// UpgradeOutdated: no native upgrade-all; Upgrade gets the outdated names.
 	UpgradeOutdated bool
 	// ListPackages overrides List when packages come from project files
@@ -168,10 +173,44 @@ func withPython(m Manager) (Manager, bool) {
 	return m, true
 }
 
+// latestAction returns the action and names that upgrade to the listed
+// version, even outside the manifest range. It applies only when every name has
+// a pending update: this form would add any other name as a direct dependency.
+func (m Manager) latestAction(names []string, pending []Package) ([]string, []string, bool) {
+	if len(m.UpgradeLatest) == 0 || len(names) == 0 {
+		return nil, nil, false
+	}
+	targets := make([]string, 0, len(names))
+	for _, name := range names {
+		if !slices.ContainsFunc(pending, func(p Package) bool { return p.Name == name }) {
+			return nil, nil, false
+		}
+		targets = append(targets, name+m.LatestSuffix)
+	}
+	return m.UpgradeLatest, targets, true
+}
+
+// UpgradeCmd upgrades names, given the pending updates.
+func (m Manager) UpgradeCmd(names []string, pending []Package) *exec.Cmd {
+	if action, targets, ok := m.latestAction(names, pending); ok {
+		return m.MultiCmd(action, targets)
+	}
+	return m.MultiCmd(m.Upgrade, names)
+}
+
 // UpgradeAllArgv is the command that upgrades everything, given the pending
 // updates. nil = nothing to run.
 func (m Manager) UpgradeAllArgv(outdated []Package) []string {
 	if !m.UpgradeOutdated {
+		names := make([]string, 0, len(outdated))
+		for _, p := range outdated {
+			if !strings.HasPrefix(p.Name, "-") {
+				names = append(names, p.Name)
+			}
+		}
+		if action, targets, ok := m.latestAction(names, outdated); ok {
+			return append(slices.Clone(action), targets...)
+		}
 		return m.UpgradeAll
 	}
 	if len(outdated) == 0 {
@@ -376,6 +415,9 @@ func (m Manager) Updates() ([]Package, error) {
 	parse := m.ParseUpdates
 	if parse == nil {
 		parse = func(s string) ([]Package, error) { return ParseOutdated(s, m.OutdatedCol), nil }
+	}
+	if err != nil && m.Name == "cargo" && strings.Contains(stderr, "no such") {
+		return nil, errors.New("cargo-outdated is not installed: cargo install cargo-outdated")
 	}
 	pkgs, perr := parse(out)
 	// Some commands (notably "npm outdated") exit non-zero when updates exist,

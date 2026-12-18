@@ -205,6 +205,9 @@ var Table = []Manager{
 		Detect:      []string{"package.json"},
 		Outdated:    []string{"npm", "outdated"},
 		OutdatedCol: 3,
+
+		UpgradeLatest: []string{"npm", "install"},
+		LatestSuffix:  "@latest",
 	},
 	{
 		Name:       "pnpm",
@@ -221,6 +224,8 @@ var Table = []Manager{
 
 		Outdated:     []string{"pnpm", "outdated", "--format", "json"},
 		ParseUpdates: parsePnpmOutdated,
+
+		UpgradeLatest: []string{"pnpm", "update", "--latest"},
 	},
 	{
 		Name:       "yarn",
@@ -236,6 +241,8 @@ var Table = []Manager{
 
 		Outdated:     []string{"yarn", "outdated", "--json"},
 		ParseUpdates: parseYarnOutdated,
+
+		UpgradeLatest: []string{"yarn", "upgrade", "--latest"},
 	},
 	{
 		Name:       "bun",
@@ -250,6 +257,8 @@ var Table = []Manager{
 
 		Outdated:     []string{"bun", "outdated"},
 		ParseUpdates: parseBunOutdated,
+
+		UpgradeLatest: []string{"bun", "update", "--latest"},
 	},
 	{
 		Name:       "cargo",

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,6 +60,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusErr = false
 			m.statusWarn = true
 		}
+		msg.managers = slices.DeleteFunc(msg.managers, func(mgr manager.Manager) bool {
+			return m.cfg.IsManagerDisabled(mgr.Name)
+		})
 		if len(msg.managers) > 0 {
 			m.projectManagers = mergeProjectManagers(m.projectManagers, msg.managers)
 		}
@@ -192,7 +196,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setUpdates(nil)
 			m.updCursor = 0
 			m.updatesErr = msg.err.Error()
-			m.status = msg.manager + " updates: " + msg.err.Error()
+			m.status = msg.manager + " updates: " + strings.Join(strings.Fields(msg.err.Error()), " ")
 			m.statusErr = true
 			m.statusWarn = false
 			return m, nil
@@ -546,6 +550,7 @@ func (m model) requestQuit() (tea.Model, tea.Cmd) {
 
 func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
+	m.startWarning = ""
 	if key == "ctrl+c" {
 		return m.requestQuit()
 	}
@@ -751,7 +756,7 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.prompt = promptInstall
-		m.input.SetValue(m.searchQuery)
+		m.input.SetValue("")
 		m.input.Placeholder = "package name"
 		m.input.CursorEnd()
 		return m, m.input.Focus()
@@ -1115,7 +1120,11 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 			verb, action = "remove", mgr.Remove
 		}
 		label := verb + " " + strings.Join(names, ", ")
-		return m, m.startMutation(label, []step{{mgr: mgr, cmd: mgr.MultiCmd(action, names)}})
+		cmd := mgr.MultiCmd(action, names)
+		if kind == confirmUpgrade {
+			cmd = mgr.UpgradeCmd(names, m.updatesCache[mgr.Key()])
+		}
+		return m, m.startMutation(label, []step{{mgr: mgr, cmd: cmd}})
 	}
 	switch kind {
 	case confirmRemove:
@@ -1129,7 +1138,7 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 			}
 		}
 		label := "upgrade " + m.confirmAt
-		return m, m.startMutation(label, []step{{mgr: mgr, cmd: mgr.Cmd(true, mgr.Upgrade, m.confirmAt)}})
+		return m, m.startMutation(label, []step{{mgr: mgr, cmd: mgr.UpgradeCmd([]string{m.confirmAt}, m.updatesCache[mgr.Key()])}})
 	case confirmUpgradeAll:
 		argv := mgr.UpgradeAllArgv(m.updatesCache[mgr.Key()])
 		if len(argv) == 0 {

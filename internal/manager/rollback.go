@@ -200,6 +200,18 @@ func SnapshotBefore(m Manager, operation string) (*Snapshot, error) {
 	return snap, nil
 }
 
+// DiscardSnapshot removes the snapshot of dir, once it has been restored.
+func DiscardSnapshot(dir string) error {
+	path, err := snapshotPath(dir)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 func LoadSnapshot(dir string) (*Snapshot, bool) {
 	path, err := snapshotPath(dir)
 	if err != nil {

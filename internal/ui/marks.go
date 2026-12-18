@@ -174,8 +174,12 @@ func (m *model) confirmMarked(kind confirmKind, names []string) tea.Cmd {
 	m.confirmVersion = ""
 
 	title := fmt.Sprintf("%s %d packages", verb, len(names))
+	cmd := mgr.MultiCmd(action, names)
+	if kind == confirmUpgrade {
+		cmd = mgr.UpgradeCmd(names, m.updatesCache[mgr.Key()])
+	}
 	var b strings.Builder
-	b.WriteString("$ " + commandLine(mgr.MultiCmd(action, names)) + "\n")
+	b.WriteString("$ " + commandLine(cmd) + "\n")
 	for _, name := range names {
 		b.WriteString("\n  " + name)
 		if _, bad := m.secReports[mgr.Key()].For(name); bad && kind == confirmUpgrade {
