@@ -113,3 +113,42 @@ func TestExpandCustomCommand(t *testing.T) {
 		t.Error("a value must not become an option")
 	}
 }
+
+func TestCustomCommandValidation(t *testing.T) {
+	valid := CustomCommand{Key: "ctrl+o", Context: "updates", Command: []string{"echo", "{{.NewVersion}}"}}
+	tests := []struct {
+		name    string
+		change  func(*CustomCommand)
+		kept    bool
+		warning string // empty = none
+	}{
+		{"valid", func(*CustomCommand) {}, true, ""},
+		{"case and spaces", func(c *CustomCommand) { c.Context, c.Output = " Updates ", "NONE" }, true, ""},
+		{"no key", func(c *CustomCommand) { c.Key = " " }, false, "missing key"},
+		{"reserved key", func(c *CustomCommand) { c.Key = "esc" }, false, "already bound"},
+		{"no command", func(c *CustomCommand) { c.Command = nil }, false, "missing command"},
+		{"empty program", func(c *CustomCommand) { c.Command = []string{""} }, false, "missing command"},
+		{"output", func(c *CustomCommand) { c.Output = "popup" }, false, "output must be"},
+		{"unknown variable", func(c *CustomCommand) { c.Command = []string{"echo", "{{.Name}}"} }, false, "not available"},
+		{"wrong context", func(c *CustomCommand) { c.Context = "packages" }, false, "not available"},
+		{"unclosed", func(c *CustomCommand) { c.Command = []string{"echo", "{{.Package"} }, false, "invalid placeholder"},
+		{"program", func(c *CustomCommand) { c.Command = []string{"{{.Package}}"} }, false, "program name"},
+		{"unknown manager", func(c *CustomCommand) { c.Managers = []string{"nmp"} }, true, "unknown manager"},
+		{"scoped manager", func(c *CustomCommand) { c.Managers = []string{"flatpak"} }, true, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cc := valid
+			tt.change(&cc)
+			cfg := Default()
+			cfg.CustomCommands = []CustomCommand{cc}
+			warnings := strings.Join(cfg.normalizeCustomCommands(), "\n")
+			if kept := len(cfg.CustomCommands) == 1; kept != tt.kept {
+				t.Errorf("kept = %v, want %v: %s", kept, tt.kept, warnings)
+			}
+			if (tt.warning == "") != (warnings == "") || !strings.Contains(warnings, tt.warning) {
+				t.Errorf("warnings = %q, want %q", warnings, tt.warning)
+			}
+		})
+	}
+}
