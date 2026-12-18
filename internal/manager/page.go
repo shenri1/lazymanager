@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
-	"strings"
 )
 
 // packagePages are the registry pages of the managers that have one, so their
@@ -77,7 +76,7 @@ func homepage(managerName, name, out string) (string, error) {
 		return "", fmt.Errorf("%s has no web page", name)
 	}
 	u, err := url.Parse(address)
-	if err != nil || u.Host == "" || !(strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https")) {
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return "", fmt.Errorf("%s: not an http or https address: %q", name, address)
 	}
 	return address, nil
