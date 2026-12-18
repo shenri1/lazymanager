@@ -28,6 +28,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spinning = false
 		return m, nil
 
+	case pageMsg:
+		return m, m.showPage(msg)
+
+	case openedMsg:
+		m.showAddress(msg.pkg, msg.url, "could not open the browser: "+msg.err.Error())
+		return m, nil
+
 	case customDoneMsg:
 		m.finishSilent(msg)
 		return m, nil
@@ -656,6 +663,8 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch a {
 	case actMark, actMarkRange, actMarkAll:
 		m.markKey(a)
+	case actOpen:
+		return m, m.openPage()
 	case actQuit:
 		return m.requestQuit()
 	case actHelp:
