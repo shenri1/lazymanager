@@ -79,6 +79,8 @@ type model struct {
 	projectNotices  []string
 	tabChosen       bool
 	startAuto       bool
+	autoProject     bool // cwd is inside a project
+	scanDeferred    bool // broad directory: scan when the Project tab is opened
 
 	packages []manager.Package
 	filtered []manager.Package
@@ -307,7 +309,8 @@ func New(cwd string, managers []manager.Manager, opts ...Options) model {
 		secSeq:          make(map[string]int),
 		search:          newSearchState(),
 	}
-	if start == "project" || (start != "system" && len(project) > 0) {
+	m.autoProject = manager.InProject(cwd)
+	if start == "project" || (m.startAuto && m.autoProject && len(project) > 0) {
 		m.mgrTab = tabProject
 	}
 	m.managers = m.tabManagers()
@@ -315,7 +318,8 @@ func New(cwd string, managers []manager.Manager, opts ...Options) model {
 		m.status = strings.Join(o.Warnings, " · ")
 		m.statusWarn = true
 	}
-	m.scanning = !o.NoProject
+	m.scanDeferred = !o.NoProject && start != "project" && manager.BroadDir(cwd)
+	m.scanning = !o.NoProject && !m.scanDeferred
 	m.spinning = m.scanning
 	if len(m.managers) == 0 {
 		if m.scanning {
@@ -773,7 +777,7 @@ func (m model) managerLabel(mgr manager.Manager) string {
 }
 
 func (m model) projectTabVisible() bool {
-	return len(m.projectManagers) > 0 || m.mgrTab == tabProject
+	return len(m.projectManagers) > 0 || m.mgrTab == tabProject || m.scanDeferred
 }
 
 func (m model) visibleTabs() []managerTab {
@@ -808,7 +812,15 @@ func (m *model) setTab(tab managerTab) tea.Cmd {
 		m.mCursor = clamp(m.mCursor, 0, len(m.managers)-1)
 	}
 	m.focus = focusManagers
-	return m.managerChanged()
+	cmd := m.managerChanged()
+	if tab != tabProject || !m.scanDeferred {
+		return cmd
+	}
+	m.scanDeferred, m.scanning = false, true
+	if len(m.managers) == 0 && !m.running {
+		m.setDetails("Details", "scanning project…")
+	}
+	return tea.Batch(cmd, scanProjectsCmd(m.cwd), m.ensureSpin())
 }
 
 func (m *model) switchTab(dir int) tea.Cmd {
