@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -118,11 +119,50 @@ func RepoRoot(cwd string) (string, bool) {
 	}
 }
 
+// BroadDir reports whether cwd is the home, a filesystem root or a system
+// directory: too large to scan unless the user asks for it.
+func BroadDir(cwd string) bool {
+	d := filepath.Clean(cwd)
+	if filepath.Dir(d) == d {
+		return true
+	}
+	if home, err := os.UserHomeDir(); err == nil && (d == filepath.Clean(home) || d == filepath.Dir(home)) {
+		return true
+	}
+	switch filepath.ToSlash(d) {
+	case "/etc", "/home", "/opt", "/usr", "/var":
+		return true
+	}
+	return false
+}
+
+// InProject reports whether cwd is inside a project: in a git repository, or
+// with a manifest in cwd or above it. The home directory never counts, neither
+// for its own manifests nor as a dotfiles repository.
+func InProject(cwd string) bool {
+	if BroadDir(cwd) {
+		return false
+	}
+	home, _ := os.UserHomeDir()
+	home = filepath.Clean(home)
+	if root, ok := RepoRoot(cwd); ok && root != home {
+		return true
+	}
+	return slices.ContainsFunc(searchDirs(cwd), func(d string) bool {
+		return d != home && slices.ContainsFunc(Table, func(m Manager) bool {
+			return m.Kind == "project" && anyFileExists(d, m.Detect)
+		})
+	})
+}
+
 // ScanProjects finds project managers in every directory of the repository
 // below cwd. It only reads file names; no package manager command is run.
 func ScanProjects(cwd string, opts ScanOptions) ScanResult {
 	opts = opts.withDefaults()
 	root, inGit := RepoRoot(cwd)
+	if home, err := os.UserHomeDir(); err == nil && root == filepath.Clean(home) {
+		inGit = false // a dotfiles repository does not make ~ one project
+	}
 	if !inGit {
 		root = filepath.Clean(cwd)
 	}
@@ -192,7 +232,10 @@ func gitFiles(ctx context.Context, root string, limit int) ([]string, bool, erro
 func walkFiles(ctx context.Context, root string, opts ScanOptions) ([]string, bool, error) {
 	files := make([]string, 0, 1024)
 	truncated := false
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
+	home, _ := os.UserHomeDir()
+	home = filepath.Clean(home)
+	modCache := goModCache(ctx, home)
+	err := filepath.WalkDir(root,func(p string, d fs.DirEntry, walkErr error) error {
 		if ctx.Err() != nil {
 			truncated = true
 			return fs.SkipAll
@@ -210,7 +253,8 @@ func walkFiles(ctx context.Context, root string, opts ScanOptions) ([]string, bo
 		rel = filepath.ToSlash(rel)
 		depth := strings.Count(rel, "/")
 		if d.IsDir() {
-			if ignoredScanDirs[d.Name()] || depth >= opts.MaxDepth {
+			toolDir := filepath.Dir(p) == home && strings.HasPrefix(d.Name(), ".")
+			if ignoredScanDirs[d.Name()] || depth >= opts.MaxDepth || toolDir || p == modCache {
 				return fs.SkipDir
 			}
 			return nil
@@ -230,6 +274,19 @@ func walkFiles(ctx context.Context, root string, opts ScanOptions) ([]string, bo
 		err = nil
 	}
 	return files, truncated, err
+}
+
+// goModCache is where Go keeps downloaded modules, each with its own go.mod.
+func goModCache(ctx context.Context, home string) string {
+	cmd := exec.CommandContext(ctx, "go", "env", "GOMODCACHE")
+	cmd.Dir = home
+	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local")
+	if out, err := cmd.Output(); err == nil {
+		if dir := strings.TrimSpace(string(out)); dir != "" {
+			return filepath.Clean(dir)
+		}
+	}
+	return filepath.Join(home, "go", "pkg", "mod")
 }
 
 func scanManifestFiles(root string, files []string, opts ScanOptions) ScanResult {
