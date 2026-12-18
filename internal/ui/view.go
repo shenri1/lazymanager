@@ -363,8 +363,11 @@ func (m model) updatesTitle() (string, lipgloss.Style) {
 	if m.loadUpdates || m.updatesErr != "" {
 		return "Updates — " + ctx, m.styles.title
 	}
-	n := len(m.updates)
+	n := len(m.allUpdates)
 	title := fmt.Sprintf("Updates (%d) — %s", n, ctx)
+	if m.updFilter != "" {
+		title += " /" + m.updFilter
+	}
 	if n >= m.cfg.Managers.ManyUpdatesThreshold {
 		title += " " + m.styles.icons.warning
 		return title, m.styles.warnTitle
@@ -385,6 +388,9 @@ func (m model) updateLines(w, visible int) []string {
 	}
 	if m.loadUpdates && len(m.updates) == 0 {
 		return []string{m.styles.dim.Render(fit("loading updates…", w))}
+	}
+	if len(m.updates) == 0 && len(m.allUpdates) > 0 {
+		return []string{m.styles.dim.Render(fit("no matching updates", w))}
 	}
 	if len(m.updates) == 0 {
 		return m.allGoodLines(w, visible)
@@ -510,6 +516,8 @@ func (m model) statusBar() string {
 		switch m.prompt {
 		case promptFilter:
 			prefix = "filter packages: "
+		case promptFilterUpdates:
+			prefix = "filter updates: "
 		case promptSearch:
 			if mgr, ok := m.currentManager(); ok {
 				prefix = "search " + mgr.Name + ": "
@@ -584,8 +592,8 @@ func (m model) statusBar() string {
 			k.hint(actUp, actDown), k.label(actFilter), k.label(actInfo), k.label(actInstall),
 			k.label(actRemove), k.label(actUpgrade), k.label(actUpgradeAll), k.label(actUndo))
 	case focusUpdates:
-		hints = fmt.Sprintf("%s move · %s info · %s upgrade · %s upgrade-all · %s upgrade everything · %s refresh · %s focus",
-			k.hint(actUp, actDown), k.label(actInfo), k.label(actUpgrade), k.label(actUpgradeAll),
+		hints = fmt.Sprintf("%s move · %s filter · %s info · %s upgrade · %s upgrade-all · %s upgrade everything · %s refresh · %s focus",
+			k.hint(actUp, actDown), k.label(actFilter), k.label(actInfo), k.label(actUpgrade), k.label(actUpgradeAll),
 			k.label(actUpgradeEverything), k.label(actRefresh), k.label(actNextPanel))
 	case focusDetails:
 		hints = fmt.Sprintf("%s scroll · %s page · %s/%s top/bottom · %s focus · %s help · %s quit",

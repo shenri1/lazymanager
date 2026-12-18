@@ -173,7 +173,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		sel, idx := m.updSel, m.updIdx
 		m.updSel = ""
 		if msg.err != nil {
-			m.updates = nil
+			m.setUpdates(nil)
 			m.updCursor = 0
 			m.updatesErr = msg.err.Error()
 			m.status = msg.manager + " updates: " + msg.err.Error()
@@ -181,11 +181,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusWarn = false
 			return m, nil
 		}
-		m.updates = msg.pkgs
+		m.setUpdates(msg.pkgs)
 		m.updCursor = 0
-		if sel != "" && len(msg.pkgs) > 0 { // refresh: keep the selection by name, else by position
-			m.updCursor = clamp(idx, 0, len(msg.pkgs)-1)
-			for i, p := range msg.pkgs {
+		if sel != "" && len(m.updates) > 0 { // refresh: keep the selection by name, else by position
+			m.updCursor = clamp(idx, 0, len(m.updates)-1)
+			for i, p := range m.updates {
 				if p.Name == sel {
 					m.updCursor = i
 					break
@@ -200,7 +200,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusErr = false
 			m.statusWarn = true
 		}
-		return m, m.securityScan(mgr, m.updates)
+		return m, m.securityScan(mgr, m.allUpdates)
 
 	case securityMsg:
 		if msg.seq != m.secSeq[msg.key] {
@@ -229,7 +229,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if u, ok := m.currentUpdate(); ok {
 			selectedUpdate = u.Name
 		}
-		m.updates = m.sortUpdates(msg.key, m.updates)
+		m.setUpdates(m.sortUpdates(msg.key, m.allUpdates))
 		if selectedUpdate != "" {
 			for i, u := range m.updates {
 				if u.Name == selectedUpdate {
@@ -580,12 +580,11 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch key {
 		case "esc":
 			var cmd tea.Cmd
-			if m.prompt == promptFilter {
-				old, _ := m.currentPackage()
-				m.filter = ""
-				m.input.SetValue("")
-				m.applyFilter()
-				cmd = m.infoIfChanged(old.Name)
+			switch m.prompt {
+			case promptFilter:
+				cmd = m.clearFilter(focusPackages)
+			case promptFilterUpdates:
+				cmd = m.clearFilter(focusUpdates)
 			}
 			m.prompt = promptNone
 			m.input.Blur()
@@ -601,10 +600,17 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.applyFilter()
 			cmd = tea.Batch(cmd, m.infoIfChanged(old.Name))
 		}
+		if m.prompt == promptFilterUpdates {
+			m.updFilter = m.input.Value()
+			m.applyUpdateFilter()
+		}
 		return m, cmd
 	}
 
 	a := m.keys.action(key)
+	if key == "esc" && a == actNone {
+		return m, m.clearFilter(m.focus)
+	}
 	if commandAction(a) && (a != actInfo || m.focus != focusDetails) {
 		if mgr, ok := m.currentManager(); ok && !m.canRun(mgr) {
 			m.blockManager(mgr)
@@ -649,10 +655,15 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case actBottom:
 		return m.jump(1)
 	case actFilter:
-		m.focus = focusPackages
-		m.prompt = promptFilter
+		value := m.updFilter
+		m.prompt = promptFilterUpdates
+		if m.focus != focusUpdates {
+			m.focus = focusPackages
+			value = m.filter
+			m.prompt = promptFilter
+		}
 		m.input.Placeholder = ""
-		m.input.SetValue(m.filter)
+		m.input.SetValue(value)
 		m.input.CursorEnd()
 		return m, m.input.Focus()
 	case actSearch:
@@ -827,7 +838,7 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.infoCache = nil
 		if mgr, ok := m.currentManager(); ok {
 			delete(m.pkgCache, mgr.Key())
-			sec = m.securityScan(mgr, m.updates)
+			sec = m.securityScan(mgr, m.allUpdates)
 		}
 		return m, tea.Batch(m.startPackages(true), m.startUpdates(true), sec)
 	case actInfo:
@@ -1047,6 +1058,30 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// clearFilter removes the filter of one panel and leaves the other alone.
+func (m *model) clearFilter(panel int) tea.Cmd {
+	switch panel {
+	case focusPackages:
+		old, _ := m.currentPackage()
+		m.filter = ""
+		m.input.SetValue("")
+		m.applyFilter()
+		return m.infoIfChanged(old.Name)
+	case focusUpdates:
+		sel, ok := m.currentUpdate()
+		m.updFilter = ""
+		m.input.SetValue("")
+		m.applyUpdateFilter()
+		for i, p := range m.updates {
+			if ok && p.Name == sel.Name {
+				m.updCursor = i
+				break
+			}
+		}
+	}
+	return nil
+}
+
 func (m model) commitPrompt() (tea.Model, tea.Cmd) {
 	kind := m.prompt
 	value := strings.TrimSpace(m.input.Value())
@@ -1058,6 +1093,12 @@ func (m model) commitPrompt() (tea.Model, tea.Cmd) {
 		m.filter = m.input.Value()
 		m.applyFilter()
 		m.status = fmt.Sprintf("%d matching packages", len(m.filtered))
+		return m, nil
+
+	case promptFilterUpdates:
+		m.updFilter = m.input.Value()
+		m.applyUpdateFilter()
+		m.status = fmt.Sprintf("%d matching updates", len(m.updates))
 		return m, nil
 
 	case promptSearch:

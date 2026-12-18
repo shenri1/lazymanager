@@ -56,7 +56,7 @@ Project commands are only run after the directory is trusted. Selecting an untru
 | `pgup` / `pgdown` | Moves one page in lists / scrolls Details |
 | `g` / `G` | Jumps to the beginning / end |
 | mouse | Click to focus, select or switch tabs; scroll wheel moves the list or scrolls Details |
-| `/` | Filters packages (case-insensitive; `esc` clears the filter) |
+| `/` | Filters the focused panel, Packages or Updates (case-insensitive; each keeps its own filter; `esc` clears the focused one) |
 | `s` | Searches the selected manager's registry (or its CLI) |
 | `S` | Searches any supported registry, even outside a project |
 | `i` | Installs one or more packages (space-separated, e.g. `htop btop`) or the selected search result |

@@ -165,7 +165,7 @@ func helpText(k keymap) string {
 		{k.keysLabel(actPageDown), "move a page down"},
 		{k.keysLabel(actTop), "jump to top"},
 		{k.keysLabel(actBottom), "jump to bottom"},
-		{k.keysLabel(actFilter), "filter packages"},
+		{k.keysLabel(actFilter), "filter packages or updates"},
 		{k.keysLabel(actSearch), "search remote"},
 		{k.keysLabel(actSearchGlobal), "search any registry"},
 		{k.keysLabel(actInstall), "install"},
@@ -194,6 +194,6 @@ func helpText(k keymap) string {
 		b.WriteString("\n")
 	}
 	b.WriteString("\n  mouse              click to focus/select/tab, wheel to move/scroll\n")
-	b.WriteString("  esc                cancel prompt / clear filter")
+	b.WriteString("  esc                cancel prompt / clear the focused filter")
 	return b.String()
 }
