@@ -235,7 +235,7 @@ func walkFiles(ctx context.Context, root string, opts ScanOptions) ([]string, bo
 	home, _ := os.UserHomeDir()
 	home = filepath.Clean(home)
 	modCache := goModCache(ctx, home)
-	err := filepath.WalkDir(root,func(p string, d fs.DirEntry, walkErr error) error {
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
 		if ctx.Err() != nil {
 			truncated = true
 			return fs.SkipAll
