@@ -416,6 +416,9 @@ func (m Manager) Updates() ([]Package, error) {
 	if parse == nil {
 		parse = func(s string) ([]Package, error) { return ParseOutdated(s, m.OutdatedCol), nil }
 	}
+	if err != nil && m.Name == "cargo" && strings.Contains(stderr, "no such") {
+		return nil, errors.New("cargo-outdated is not installed: cargo install cargo-outdated")
+	}
 	pkgs, perr := parse(out)
 	// Some commands (notably "npm outdated") exit non-zero when updates exist,
 	// so a failure is only real when nothing could be parsed.

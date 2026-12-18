@@ -196,7 +196,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setUpdates(nil)
 			m.updCursor = 0
 			m.updatesErr = msg.err.Error()
-			m.status = msg.manager + " updates: " + msg.err.Error()
+			m.status = msg.manager + " updates: " + strings.Join(strings.Fields(msg.err.Error()), " ")
 			m.statusErr = true
 			m.statusWarn = false
 			return m, nil
