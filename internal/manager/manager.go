@@ -50,6 +50,10 @@ type Manager struct {
 	Build []string
 	// Requires lists extra binaries that must be available in addition to Bin.
 	Requires []string
+	// Simulate takes the place of "-y" in an upgrade command to preview it
+	// without changing the system. Empty = no preview.
+	Simulate     string
+	SimulateRoot bool // the simulation needs root
 
 	Dir     string // project kind: directory the commands run in
 	Note    string // shown next to the name, e.g. "system python"

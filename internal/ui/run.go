@@ -169,6 +169,7 @@ func (m *model) startMutationMode(label string, steps []step, snapshot bool) tea
 func (m *model) clearPending() {
 	m.pendingLabel = ""
 	m.pendingSteps = nil
+	m.pendingPreview = nil
 	m.checkingSudo = false
 }
 
@@ -514,6 +515,10 @@ func (m *model) openSudo() tea.Cmd {
 }
 
 func (m *model) closeSudo() {
+	if m.pendingPreview != nil { // closed without a password
+		m.endPreview()
+		m.confirm = confirmNone
+	}
 	m.sudoOpen = false
 	m.sudoChecking = false
 	m.sudoErr = ""

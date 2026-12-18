@@ -12,6 +12,7 @@ var Table = []Manager{
 	// System package managers.
 	{
 		Name:        "apt",
+		Simulate:    "-s",
 		Kind:        "system",
 		Bin:         "apt-get",
 		Sudo:        true,
@@ -27,19 +28,21 @@ var Table = []Manager{
 		OutdatedCol: 1,
 	},
 	{
-		Name:        "dnf",
-		Kind:        "system",
-		Bin:         "dnf",
-		Sudo:        true,
-		List:        []string{"rpm", "-qa", "--qf", "%{NAME} %{VERSION}-%{RELEASE}\n"},
-		Search:      []string{"dnf", "search"},
-		Install:     []string{"dnf", "install", "-y", "--refresh"}, // --refresh: root has its own metadata cache, often older than the user cache used to list updates
-		Remove:      []string{"dnf", "remove", "-y"},
-		Upgrade:     []string{"dnf", "upgrade", "-y", "--refresh"},
-		UpgradeAll:  []string{"dnf", "upgrade", "-y", "--refresh"},
-		Info:        []string{"rpm", "-qi"}, // local: dnf info hits repo metadata on every move
-		Outdated:    []string{"dnf", "repoquery", "--upgrades", "-q", "--assumeno", "--qf", "%{name} %{evr}\n"},
-		OutdatedCol: 1,
+		Name:         "dnf",
+		Simulate:     "--assumeno",
+		SimulateRoot: true, // --assumeno upgrade refuses to run as a user
+		Kind:         "system",
+		Bin:          "dnf",
+		Sudo:         true,
+		List:         []string{"rpm", "-qa", "--qf", "%{NAME} %{VERSION}-%{RELEASE}\n"},
+		Search:       []string{"dnf", "search"},
+		Install:      []string{"dnf", "install", "-y", "--refresh"}, // --refresh: root has its own metadata cache, often older than the user cache used to list updates
+		Remove:       []string{"dnf", "remove", "-y"},
+		Upgrade:      []string{"dnf", "upgrade", "-y", "--refresh"},
+		UpgradeAll:   []string{"dnf", "upgrade", "-y", "--refresh"},
+		Info:         []string{"rpm", "-qi"}, // local: dnf info hits repo metadata on every move
+		Outdated:     []string{"dnf", "repoquery", "--upgrades", "-q", "--assumeno", "--qf", "%{name} %{evr}\n"},
+		OutdatedCol:  1,
 	},
 	{
 		Name:   "pacman",

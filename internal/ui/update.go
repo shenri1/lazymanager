@@ -22,10 +22,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case spinner.TickMsg:
 		var cmd tea.Cmd
 		m.spin, cmd = m.spin.Update(msg)
-		if m.scanning || m.loadPkgs || m.loadInfo || m.loadUpdates || m.loadClean || m.running || m.search.loading {
+		if m.scanning || m.preview == previewRunning || m.loadPkgs || m.loadInfo || m.loadUpdates || m.loadClean || m.running || m.search.loading {
 			return m, cmd
 		}
 		m.spinning = false
+		return m, nil
+
+	case previewMsg:
+		m.showPreview(msg)
 		return m, nil
 
 	case cleanupMsg:
@@ -411,6 +415,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !msg.ok {
 			return m, m.openSudo()
 		}
+		if cmd := m.pendingPreview; cmd != nil {
+			m.clearPending()
+			return m, tea.Batch(m.ensureSpin(), previewCmd(cmd, m.previewSeq))
+		}
 		label, steps := m.pendingLabel, m.pendingSteps
 		m.clearPending()
 		if len(steps) == 0 {
@@ -443,6 +451,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sudoErr = text
 			m.sudoInput.SetValue("")
 			return m, m.sudoInput.Focus()
+		}
+		if cmd := m.pendingPreview; cmd != nil {
+			m.pendingPreview = nil // authenticated: closeSudo must not cancel it
+			m.closeSudo()
+			return m, tea.Batch(m.ensureSpin(), previewCmd(cmd, m.previewSeq))
 		}
 		label, steps := m.pendingLabel, m.pendingSteps
 		m.closeSudo()
@@ -728,8 +741,7 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// Remove the items of the focused panel, never ones from another.
 		if m.focus == focusPackages || m.focus == focusUpdates {
 			if names := m.markedNames(m.focus); len(names) > 0 {
-				m.confirmMarked(confirmRemove, names)
-				return m, nil
+				return m, m.confirmMarked(confirmRemove, names)
 			}
 		}
 		var name string
@@ -771,8 +783,7 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			panel = focusUpdates
 		}
 		if names := m.markedNames(panel); len(names) > 0 {
-			m.confirmMarked(confirmUpgrade, names)
-			return m, nil
+			return m, m.confirmMarked(confirmUpgrade, names)
 		}
 		if m.focus == focusUpdates {
 			pkg, ok := m.currentUpdate()
@@ -831,6 +842,9 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.status = "upgrade all is not supported"
 			m.statusErr = true
 			return m, nil
+		}
+		if cmd, ok := mgr.PreviewCmd(mgr.UpgradeAll, nil); ok {
+			return m, m.startPreview(confirmUpgradeAll, mgr, cmd, "")
 		}
 		m.confirm = confirmUpgradeAll
 		return m, nil
@@ -955,7 +969,7 @@ func (m model) handleSudoKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 	kind := m.confirm
-	if kind == confirmCleanup || len(m.confirmNames) > 0 {
+	if kind == confirmCleanup || len(m.confirmNames) > 0 || m.preview != previewNone {
 		// The preview or package list can be longer than the panel.
 		switch m.keys.action(key) {
 		case actUp:
@@ -980,10 +994,15 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 			m.confirmChanged = nil
 			m.confirmCleanup = nil
 			m.confirmNames = nil
+			m.endPreview()
 			m.status = "cancelled"
 		}
 		return m, nil
 	}
+	if m.preview == previewRunning {
+		return m, nil // nothing runs before the simulation is shown
+	}
+	m.endPreview()
 	m.confirm = confirmNone
 	if kind == confirmTrust {
 		dir := m.confirmAt

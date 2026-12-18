@@ -128,7 +128,7 @@ func (m model) View() string {
 	detailBody := m.detailLines()
 	detailsTitle := m.styles.titleWith(m.styles.icons.details, m.detailsTitle)
 	detailsStyle := m.styles.title
-	loading := m.loadInfo
+	loading := m.loadInfo || m.preview == previewRunning
 	if m.running {
 		detailsTitle = m.spin.View() + " " + m.runLabel
 		loading = false
@@ -572,8 +572,14 @@ func (m model) statusBar() string {
 		case confirmUndo:
 			text = m.undoStatus()
 		}
+		if m.preview == previewFailed {
+			text = "Simulation failed. " + text
+		}
 		if cmd := m.confirmCommand(); cmd != "" {
 			text += " $ " + cmd
+		}
+		if m.preview == previewRunning {
+			return fitSuffix("Simulating the upgrade…", " (n to cancel)", m.width)
 		}
 		return fitSuffix(text, " (y/n)", m.width)
 	}

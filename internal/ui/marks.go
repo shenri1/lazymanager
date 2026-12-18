@@ -5,6 +5,8 @@ import (
 	"maps"
 	"strings"
 
+	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/shenri1/lazymanager/internal/manager"
 )
 
@@ -152,15 +154,15 @@ func pruneMarks(marks map[string]bool, list []manager.Package) map[string]bool {
 
 // confirmMarked asks to remove or upgrade all the marked items with one command
 // and lists them in Details.
-func (m *model) confirmMarked(kind confirmKind, names []string) {
+func (m *model) confirmMarked(kind confirmKind, names []string) tea.Cmd {
 	mgr, ok := m.currentManager()
 	if !ok {
-		return
+		return nil
 	}
 	if m.running {
 		m.status = "busy: " + m.runLabel + " still running"
 		m.statusErr = true
-		return
+		return nil
 	}
 	verb, action := "upgrade", mgr.Upgrade
 	if kind == confirmRemove {
@@ -169,7 +171,7 @@ func (m *model) confirmMarked(kind confirmKind, names []string) {
 	if len(action) == 0 {
 		m.status = verb + " is not supported"
 		m.statusErr = true
-		return
+		return nil
 	}
 	m.confirm = kind
 	m.confirmNames = names
@@ -186,4 +188,10 @@ func (m *model) confirmMarked(kind confirmKind, names []string) {
 	}
 	m.infoPkg, m.loadInfo, m.holdRunOutput = "", false, false
 	m.setDetails("Details: "+title, b.String())
+	if kind == confirmUpgrade {
+		if cmd, ok := mgr.PreviewCmd(action, names); ok {
+			return m.startPreview(kind, mgr, cmd, b.String())
+		}
+	}
+	return nil
 }

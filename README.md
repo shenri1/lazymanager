@@ -65,7 +65,7 @@ Project commands are only run after the directory is trusted. Selecting an untru
 | `ctrl+a` | Marks or unmarks all visible packages |
 | `d` | Removes the selected or marked packages with one command (confirmation required) |
 | `u` | Upgrades the selected or marked packages with one command (confirmation required) |
-| `U` | Upgrades all packages (confirmation required) |
+| `U` | Upgrades all packages (confirmation required; `apt` and `dnf` show a simulation first) |
 | `A` | Upgrades everything: all system managers with pending updates |
 | `c` | Cleans orphan packages and cache of `apt`, `dnf`, `pacman` or `brew` (preview and confirmation) |
 | `z` | Undoes the last project operation (confirmation required) |

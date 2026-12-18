@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -105,6 +106,12 @@ type model struct {
 	rangePanel   int
 	rangeAnchor  string
 	confirmNames []string // packages of a remove or upgrade of marked items
+
+	// Simulation of the upgrade being confirmed (see preview.go).
+	preview        previewState
+	previewSeq     int
+	previewHead    string
+	pendingPreview *exec.Cmd // waiting for sudo credentials
 
 	// Managers whose last update listing failed; distinct from "still pending".
 	updatesFailed map[string]string // manager -> first line of the error
@@ -1041,6 +1048,10 @@ func (m *model) managerChanged() tea.Cmd {
 	}
 	m.updFilter = ""
 	m.clearMarks()
+	if m.preview != previewNone { // it belongs to the previous manager
+		m.endPreview()
+		m.confirm = confirmNone
+	}
 	if !m.running {
 		m.setDetails("Details", "")
 	}
@@ -1072,8 +1083,8 @@ func (m *model) managerChanged() tea.Cmd {
 // mutation is running the Details panel keeps the live output.
 func (m *model) packageChanged() tea.Cmd {
 	pkg, ok := m.currentPackage()
-	if !ok || (m.confirm != confirmNone && len(m.confirmNames) > 0) {
-		return nil // Details lists the packages being confirmed
+	if !ok || (m.confirm != confirmNone && (len(m.confirmNames) > 0 || m.preview != previewNone)) {
+		return nil // Details shows what is being confirmed
 	}
 	if m.running {
 		m.status = "running…"
