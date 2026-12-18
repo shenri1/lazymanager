@@ -22,10 +22,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case spinner.TickMsg:
 		var cmd tea.Cmd
 		m.spin, cmd = m.spin.Update(msg)
-		if m.scanning || m.loadPkgs || m.loadInfo || m.loadUpdates || m.loadClean || m.running || m.search.loading {
+		if m.scanning || m.preview == previewRunning || m.loadPkgs || m.loadInfo || m.loadUpdates || m.loadClean || m.running || m.search.loading {
 			return m, cmd
 		}
 		m.spinning = false
+		return m, nil
+
+	case previewMsg:
+		m.showPreview(msg)
 		return m, nil
 
 	case cleanupMsg:
@@ -119,6 +123,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			selected = p.Name
 		}
 		m.packages = msg.pkgs
+		m.pkgMarks = pruneMarks(m.pkgMarks, m.allPackages())
 		m.applyFilter()
 		for i, p := range m.filtered {
 			if p.Name == selected {
@@ -173,7 +178,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		sel, idx := m.updSel, m.updIdx
 		m.updSel = ""
 		if msg.err != nil {
-			m.updates = nil
+			m.setUpdates(nil)
 			m.updCursor = 0
 			m.updatesErr = msg.err.Error()
 			m.status = msg.manager + " updates: " + msg.err.Error()
@@ -181,11 +186,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusWarn = false
 			return m, nil
 		}
-		m.updates = msg.pkgs
+		m.setUpdates(msg.pkgs)
+		m.updMarks = pruneMarks(m.updMarks, m.allUpdates)
 		m.updCursor = 0
-		if sel != "" && len(msg.pkgs) > 0 { // refresh: keep the selection by name, else by position
-			m.updCursor = clamp(idx, 0, len(msg.pkgs)-1)
-			for i, p := range msg.pkgs {
+		if sel != "" && len(m.updates) > 0 { // refresh: keep the selection by name, else by position
+			m.updCursor = clamp(idx, 0, len(m.updates)-1)
+			for i, p := range m.updates {
 				if p.Name == sel {
 					m.updCursor = i
 					break
@@ -200,7 +206,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusErr = false
 			m.statusWarn = true
 		}
-		return m, m.securityScan(mgr, m.updates)
+		return m, m.securityScan(mgr, m.allUpdates)
 
 	case securityMsg:
 		if msg.seq != m.secSeq[msg.key] {
@@ -229,7 +235,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if u, ok := m.currentUpdate(); ok {
 			selectedUpdate = u.Name
 		}
-		m.updates = m.sortUpdates(msg.key, m.updates)
+		m.setUpdates(m.sortUpdates(msg.key, m.allUpdates))
 		if selectedUpdate != "" {
 			for i, u := range m.updates {
 				if u.Name == selectedUpdate {
@@ -409,6 +415,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !msg.ok {
 			return m, m.openSudo()
 		}
+		if cmd := m.pendingPreview; cmd != nil {
+			m.clearPending()
+			return m, tea.Batch(m.ensureSpin(), previewCmd(cmd, m.previewSeq))
+		}
 		label, steps := m.pendingLabel, m.pendingSteps
 		m.clearPending()
 		if len(steps) == 0 {
@@ -441,6 +451,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sudoErr = text
 			m.sudoInput.SetValue("")
 			return m, m.sudoInput.Focus()
+		}
+		if cmd := m.pendingPreview; cmd != nil {
+			m.pendingPreview = nil // authenticated: closeSudo must not cancel it
+			m.closeSudo()
+			return m, tea.Batch(m.ensureSpin(), previewCmd(cmd, m.previewSeq))
 		}
 		label, steps := m.pendingLabel, m.pendingSteps
 		m.closeSudo()
@@ -580,12 +595,11 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch key {
 		case "esc":
 			var cmd tea.Cmd
-			if m.prompt == promptFilter {
-				old, _ := m.currentPackage()
-				m.filter = ""
-				m.input.SetValue("")
-				m.applyFilter()
-				cmd = m.infoIfChanged(old.Name)
+			switch m.prompt {
+			case promptFilter:
+				cmd = m.clearFilter(focusPackages)
+			case promptFilterUpdates:
+				cmd = m.clearFilter(focusUpdates)
 			}
 			m.prompt = promptNone
 			m.input.Blur()
@@ -601,10 +615,29 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.applyFilter()
 			cmd = tea.Batch(cmd, m.infoIfChanged(old.Name))
 		}
+		if m.prompt == promptFilterUpdates {
+			m.updFilter = m.input.Value()
+			m.applyUpdateFilter()
+		}
 		return m, cmd
 	}
 
 	a := m.keys.action(key)
+	if key == "esc" && a == actNone {
+		filter := m.filter
+		if m.focus == focusUpdates {
+			filter = m.updFilter
+		}
+		switch {
+		case m.rangeOn && m.rangePanel == m.focus:
+			m.rangeOn = false
+		case filter != "":
+			return m, m.clearFilter(m.focus)
+		case m.focus == focusPackages || m.focus == focusUpdates:
+			m.setMarks(m.focus, nil)
+		}
+		return m, nil
+	}
 	if commandAction(a) && (a != actInfo || m.focus != focusDetails) {
 		if mgr, ok := m.currentManager(); ok && !m.canRun(mgr) {
 			m.blockManager(mgr)
@@ -612,6 +645,8 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	switch a {
+	case actMark, actMarkRange, actMarkAll:
+		m.markKey(a)
 	case actQuit:
 		return m.requestQuit()
 	case actHelp:
@@ -649,10 +684,15 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case actBottom:
 		return m.jump(1)
 	case actFilter:
-		m.focus = focusPackages
-		m.prompt = promptFilter
+		value := m.updFilter
+		m.prompt = promptFilterUpdates
+		if m.focus != focusUpdates {
+			m.focus = focusPackages
+			value = m.filter
+			m.prompt = promptFilter
+		}
 		m.input.Placeholder = ""
-		m.input.SetValue(m.filter)
+		m.input.SetValue(value)
 		m.input.CursorEnd()
 		return m, m.input.Focus()
 	case actSearch:
@@ -698,7 +738,12 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.input.CursorEnd()
 		return m, m.input.Focus()
 	case actRemove:
-		// Remove the item highlighted in the focused panel, never one from another.
+		// Remove the items of the focused panel, never ones from another.
+		if m.focus == focusPackages || m.focus == focusUpdates {
+			if names := m.markedNames(m.focus); len(names) > 0 {
+				return m, m.confirmMarked(confirmRemove, names)
+			}
+		}
 		var name string
 		switch m.focus {
 		case focusPackages:
@@ -732,6 +777,13 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if mgr, ok := m.currentManager(); ok && len(mgr.Build) > 0 {
 			m.confirm = confirmBuild
 			return m, nil
+		}
+		panel := focusPackages
+		if m.focus == focusUpdates {
+			panel = focusUpdates
+		}
+		if names := m.markedNames(panel); len(names) > 0 {
+			return m, m.confirmMarked(confirmUpgrade, names)
 		}
 		if m.focus == focusUpdates {
 			pkg, ok := m.currentUpdate()
@@ -791,6 +843,9 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.statusErr = true
 			return m, nil
 		}
+		if cmd, ok := mgr.PreviewCmd(mgr.UpgradeAll, nil); ok {
+			return m, m.startPreview(confirmUpgradeAll, mgr, cmd, "")
+		}
 		m.confirm = confirmUpgradeAll
 		return m, nil
 	case actUpgradeEverything:
@@ -827,7 +882,7 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.infoCache = nil
 		if mgr, ok := m.currentManager(); ok {
 			delete(m.pkgCache, mgr.Key())
-			sec = m.securityScan(mgr, m.updates)
+			sec = m.securityScan(mgr, m.allUpdates)
 		}
 		return m, tea.Batch(m.startPackages(true), m.startUpdates(true), sec)
 	case actInfo:
@@ -914,8 +969,8 @@ func (m model) handleSudoKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 	kind := m.confirm
-	if kind == confirmCleanup {
-		// The preview can be longer than the panel.
+	if kind == confirmCleanup || len(m.confirmNames) > 0 || m.preview != previewNone {
+		// The preview or package list can be longer than the panel.
 		switch m.keys.action(key) {
 		case actUp:
 			m.details.ScrollUp(1)
@@ -938,10 +993,16 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 			m.confirmUndo = nil
 			m.confirmChanged = nil
 			m.confirmCleanup = nil
+			m.confirmNames = nil
+			m.endPreview()
 			m.status = "cancelled"
 		}
 		return m, nil
 	}
+	if m.preview == previewRunning {
+		return m, nil // nothing runs before the simulation is shown
+	}
+	m.endPreview()
 	m.confirm = confirmNone
 	if kind == confirmTrust {
 		dir := m.confirmAt
@@ -1020,6 +1081,15 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
+	if names := m.confirmNames; len(names) > 0 {
+		m.confirmNames = nil
+		verb, action := "upgrade", mgr.Upgrade
+		if kind == confirmRemove {
+			verb, action = "remove", mgr.Remove
+		}
+		label := verb + " " + strings.Join(names, ", ")
+		return m, m.startMutation(label, []step{{mgr: mgr, cmd: mgr.MultiCmd(action, names)}})
+	}
 	switch kind {
 	case confirmRemove:
 		label := "remove " + m.confirmAt
@@ -1047,6 +1117,30 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// clearFilter removes the filter of one panel and leaves the other alone.
+func (m *model) clearFilter(panel int) tea.Cmd {
+	switch panel {
+	case focusPackages:
+		old, _ := m.currentPackage()
+		m.filter = ""
+		m.input.SetValue("")
+		m.applyFilter()
+		return m.infoIfChanged(old.Name)
+	case focusUpdates:
+		sel, ok := m.currentUpdate()
+		m.updFilter = ""
+		m.input.SetValue("")
+		m.applyUpdateFilter()
+		for i, p := range m.updates {
+			if ok && p.Name == sel.Name {
+				m.updCursor = i
+				break
+			}
+		}
+	}
+	return nil
+}
+
 func (m model) commitPrompt() (tea.Model, tea.Cmd) {
 	kind := m.prompt
 	value := strings.TrimSpace(m.input.Value())
@@ -1058,6 +1152,12 @@ func (m model) commitPrompt() (tea.Model, tea.Cmd) {
 		m.filter = m.input.Value()
 		m.applyFilter()
 		m.status = fmt.Sprintf("%d matching packages", len(m.filtered))
+		return m, nil
+
+	case promptFilterUpdates:
+		m.updFilter = m.input.Value()
+		m.applyUpdateFilter()
+		m.status = fmt.Sprintf("%d matching updates", len(m.updates))
 		return m, nil
 
 	case promptSearch:

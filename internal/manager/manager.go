@@ -50,6 +50,10 @@ type Manager struct {
 	Build []string
 	// Requires lists extra binaries that must be available in addition to Bin.
 	Requires []string
+	// Simulate takes the place of "-y" in an upgrade command to preview it
+	// without changing the system. Empty = no preview.
+	Simulate     string
+	SimulateRoot bool // the simulation needs root
 
 	Dir     string // project kind: directory the commands run in
 	Note    string // shown next to the name, e.g. "system python"
@@ -242,6 +246,25 @@ func (m Manager) Cmd(mutate bool, action []string, args ...string) *exec.Cmd {
 	}
 	argv := append(append([]string{}, action...), args...)
 	return m.command(mutate, argv)
+}
+
+// repeatedFlags take one value each, so they are repeated for every package.
+var repeatedFlags = []string{"-p", "--upgrade-package", "-droprequire"}
+
+// MultiCmd builds one mutating command that applies action to all names.
+func (m Manager) MultiCmd(action, names []string) *exec.Cmd {
+	n := len(action)
+	if n == 0 || !slices.Contains(repeatedFlags, action[n-1]) {
+		return m.Cmd(true, action, names...)
+	}
+	argv := slices.Clone(action[:n-1])
+	for _, name := range names {
+		if strings.HasPrefix(name, "-") {
+			return m.Cmd(true, action, name) // carries the refusal
+		}
+		argv = append(argv, action[n-1], name)
+	}
+	return m.command(true, argv)
 }
 
 // InstallVersionCmd pins an install to a specific version. The version comes

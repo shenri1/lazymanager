@@ -108,6 +108,9 @@ func (m model) View() string {
 	if m.filter != "" {
 		pkgTitle += " /" + m.filter
 	}
+	if n := len(m.markedNames(focusPackages)); n > 0 {
+		pkgTitle += fmt.Sprintf(" (%d marked)", n)
+	}
 	if m.pkgCached {
 		pkgTitle += " (cached)"
 	}
@@ -125,7 +128,7 @@ func (m model) View() string {
 	detailBody := m.detailLines()
 	detailsTitle := m.styles.titleWith(m.styles.icons.details, m.detailsTitle)
 	detailsStyle := m.styles.title
-	loading := m.loadInfo
+	loading := m.loadInfo || m.preview == previewRunning
 	if m.running {
 		detailsTitle = m.spin.View() + " " + m.runLabel
 		loading = false
@@ -343,9 +346,13 @@ func (m model) packageLines(w, visible int) []string {
 	if mgr, ok := m.currentManager(); ok {
 		mgrKey = mgr.Key()
 	}
+	marked := m.markSet(focusPackages)
 	for i := start; i < end; i++ {
 		pkg := m.filtered[i]
 		text := m.packageMarker(mgrKey, pkg.Name) + pkg.Name
+		if marked[pkg.Name] {
+			text = markSymbol + text
+		}
 		if pkg.Version != "" {
 			text += "  " + pkg.Version
 		}
@@ -363,8 +370,15 @@ func (m model) updatesTitle() (string, lipgloss.Style) {
 	if m.loadUpdates || m.updatesErr != "" {
 		return "Updates — " + ctx, m.styles.title
 	}
-	n := len(m.updates)
-	title := fmt.Sprintf("Updates (%d) — %s", n, ctx)
+	n := len(m.allUpdates)
+	count := fmt.Sprint(n)
+	if marked := len(m.markedNames(focusUpdates)); marked > 0 {
+		count += fmt.Sprintf(", %d marked", marked)
+	}
+	title := fmt.Sprintf("Updates (%s) — %s", count, ctx)
+	if m.updFilter != "" {
+		title += " /" + m.updFilter
+	}
 	if n >= m.cfg.Managers.ManyUpdatesThreshold {
 		title += " " + m.styles.icons.warning
 		return title, m.styles.warnTitle
@@ -386,6 +400,9 @@ func (m model) updateLines(w, visible int) []string {
 	if m.loadUpdates && len(m.updates) == 0 {
 		return []string{m.styles.dim.Render(fit("loading updates…", w))}
 	}
+	if len(m.updates) == 0 && len(m.allUpdates) > 0 {
+		return []string{m.styles.dim.Render(fit("no matching updates", w))}
+	}
 	if len(m.updates) == 0 {
 		return m.allGoodLines(w, visible)
 	}
@@ -396,9 +413,13 @@ func (m model) updateLines(w, visible int) []string {
 	end := minInt(start+visible, len(m.updates))
 	focused := m.focus == focusUpdates
 	var lines []string
+	marked := m.markSet(focusUpdates)
 	for i := start; i < end; i++ {
 		pkg := m.updates[i]
 		text := m.updateMarker(mgr.Key(), pkg) + pkg.Name
+		if marked[pkg.Name] {
+			text = markSymbol + text
+		}
 		if pkg.Version != "" {
 			text += "  " + pkg.Version
 		}
@@ -510,6 +531,8 @@ func (m model) statusBar() string {
 		switch m.prompt {
 		case promptFilter:
 			prefix = "filter packages: "
+		case promptFilterUpdates:
+			prefix = "filter updates: "
 		case promptSearch:
 			if mgr, ok := m.currentManager(); ok {
 				prefix = "search " + mgr.Name + ": "
@@ -529,9 +552,9 @@ func (m model) statusBar() string {
 		var text string
 		switch m.confirm {
 		case confirmRemove:
-			text = "Remove " + m.confirmAt + "?"
+			text = "Remove " + m.confirmTarget() + "?"
 		case confirmUpgrade:
-			text = "Upgrade " + m.confirmAt
+			text = "Upgrade " + m.confirmTarget()
 			if m.confirmVersion != "" {
 				text += " to " + m.confirmVersion
 			}
@@ -549,8 +572,14 @@ func (m model) statusBar() string {
 		case confirmUndo:
 			text = m.undoStatus()
 		}
+		if m.preview == previewFailed {
+			text = "Simulation failed. " + text
+		}
 		if cmd := m.confirmCommand(); cmd != "" {
 			text += " $ " + cmd
+		}
+		if m.preview == previewRunning {
+			return fitSuffix("Simulating the upgrade…", " (n to cancel)", m.width)
 		}
 		return fitSuffix(text, " (y/n)", m.width)
 	}
@@ -580,12 +609,12 @@ func (m model) statusBar() string {
 				k.label(actInstall), k.label(actUpgrade), k.label(actRefresh))
 			break
 		}
-		hints = fmt.Sprintf("%s move · %s filter · %s info · %s install · %s remove · %s upgrade · %s upgrade-all · %s undo",
-			k.hint(actUp, actDown), k.label(actFilter), k.label(actInfo), k.label(actInstall),
+		hints = fmt.Sprintf("%s move · %s mark · %s filter · %s info · %s install · %s remove · %s upgrade · %s upgrade-all · %s undo",
+			k.hint(actUp, actDown), k.label(actMark), k.label(actFilter), k.label(actInfo), k.label(actInstall),
 			k.label(actRemove), k.label(actUpgrade), k.label(actUpgradeAll), k.label(actUndo))
 	case focusUpdates:
-		hints = fmt.Sprintf("%s move · %s info · %s upgrade · %s upgrade-all · %s upgrade everything · %s refresh · %s focus",
-			k.hint(actUp, actDown), k.label(actInfo), k.label(actUpgrade), k.label(actUpgradeAll),
+		hints = fmt.Sprintf("%s move · %s mark · %s filter · %s info · %s upgrade · %s upgrade-all · %s upgrade everything · %s refresh · %s focus",
+			k.hint(actUp, actDown), k.label(actMark), k.label(actFilter), k.label(actInfo), k.label(actUpgrade), k.label(actUpgradeAll),
 			k.label(actUpgradeEverything), k.label(actRefresh), k.label(actNextPanel))
 	case focusDetails:
 		hints = fmt.Sprintf("%s scroll · %s page · %s/%s top/bottom · %s focus · %s help · %s quit",
@@ -595,7 +624,22 @@ func (m model) statusBar() string {
 	return m.styles.status.Render(fit(hints, m.width))
 }
 
+// confirmTarget names what a remove or upgrade confirmation applies to.
+func (m model) confirmTarget() string {
+	if n := len(m.confirmNames); n > 0 {
+		return fmt.Sprintf("%d packages", n)
+	}
+	return m.confirmAt
+}
+
 func (m model) confirmCommand() string {
+	if mgr, ok := m.currentManager(); ok && len(m.confirmNames) > 0 {
+		action := mgr.Upgrade
+		if m.confirm == confirmRemove {
+			action = mgr.Remove
+		}
+		return commandLine(mgr.MultiCmd(action, m.confirmNames))
+	}
 	switch m.confirm {
 	case confirmRemove:
 		if mgr, ok := m.currentManager(); ok {

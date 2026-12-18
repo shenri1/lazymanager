@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -39,6 +40,7 @@ type promptKind int
 const (
 	promptNone promptKind = iota
 	promptFilter
+	promptFilterUpdates
 	promptSearch
 	promptInstall
 )
@@ -87,13 +89,29 @@ type model struct {
 	pCursor  int
 	filter   string
 
-	updates      []manager.Package
+	updates      []manager.Package // allUpdates narrowed by updFilter
+	allUpdates   []manager.Package
+	updFilter    string
 	updCursor    int
 	updatesCache map[string][]manager.Package
 	updatesErr   string
 	updateWarned map[string]bool
 	loadUpdates  bool
 	installed    map[string]map[string]bool // manager -> installed names
+
+	// Marked package names and the range being selected (see marks.go).
+	pkgMarks     map[string]bool
+	updMarks     map[string]bool
+	rangeOn      bool
+	rangePanel   int
+	rangeAnchor  string
+	confirmNames []string // packages of a remove or upgrade of marked items
+
+	// Simulation of the upgrade being confirmed (see preview.go).
+	preview        previewState
+	previewSeq     int
+	previewHead    string
+	pendingPreview *exec.Cmd // waiting for sudo credentials
 
 	// Managers whose last update listing failed; distinct from "still pending".
 	updatesFailed map[string]string // manager -> first line of the error
@@ -708,7 +726,7 @@ func (m *model) blockManager(mgr manager.Manager) bool {
 	if mgr.Missing {
 		m.packages = nil
 		m.filtered = nil
-		m.updates = nil
+		m.setUpdates(nil)
 		m.loadPkgs = false
 		m.loadUpdates = false
 		m.status = mgr.Name + " is not installed"
@@ -720,7 +738,7 @@ func (m *model) blockManager(mgr manager.Manager) bool {
 	if mgr.Kind == "project" && mgr.Dir != "" && !manager.IsTrusted(mgr.Dir) {
 		m.packages = nil
 		m.filtered = nil
-		m.updates = nil
+		m.setUpdates(nil)
 		m.loadPkgs = false
 		m.loadUpdates = false
 		m.confirm = confirmTrust
@@ -878,7 +896,8 @@ func (m model) currentUpdate() (manager.Package, bool) {
 	return m.updates[m.updCursor], true
 }
 
-func (m *model) applyFilter() {
+// allPackages is the Packages list before filtering.
+func (m model) allPackages() []manager.Package {
 	base := m.packages
 	if mgr, ok := m.currentManager(); ok {
 		if extra := m.extraSecurityPackages(mgr.Key()); len(extra) > 0 {
@@ -886,13 +905,29 @@ func (m *model) applyFilter() {
 			sort.SliceStable(base, func(i, j int) bool { return base[i].Name < base[j].Name })
 		}
 	}
-	m.filtered = filterPackages(base, m.filter)
+	return base
+}
+
+func (m *model) applyFilter() {
+	m.filtered = filterPackages(m.allPackages(), m.filter)
 	if m.pCursor >= len(m.filtered) {
 		m.pCursor = len(m.filtered) - 1
 	}
 	if m.pCursor < 0 {
 		m.pCursor = 0
 	}
+}
+
+// setUpdates replaces the pending updates of the current manager.
+func (m *model) setUpdates(pkgs []manager.Package) {
+	m.allUpdates = pkgs
+	m.applyUpdateFilter()
+}
+
+// applyUpdateFilter keeps the order of allUpdates, which is sorted by security.
+func (m *model) applyUpdateFilter() {
+	m.updates = filterPackages(m.allUpdates, m.updFilter)
+	m.updCursor = clamp(m.updCursor, 0, maxInt(0, len(m.updates)-1))
 }
 
 // extraSecurityPackages returns affected lockfile dependencies that the
@@ -973,7 +1008,7 @@ func (m *model) startUpdates(force bool) tea.Cmd {
 	key := mgr.Key()
 	m.updatesErr = ""
 	if len(mgr.Outdated) == 0 {
-		m.updates = nil
+		m.setUpdates(nil)
 		m.updCursor = 0
 		m.loadUpdates = false
 		return nil
@@ -986,13 +1021,13 @@ func (m *model) startUpdates(force bool) tea.Cmd {
 		delete(m.updatesCache, key)
 		delete(m.updatesFailed, key)
 	} else if cached, ok := m.updatesCache[key]; ok {
-		m.updates = cached
+		m.setUpdates(cached)
 		m.updCursor = 0
 		m.loadUpdates = false
 		return nil
 	}
 	delete(m.updatesFailed, key) // retrying: back to "pending"
-	m.updates = nil
+	m.setUpdates(nil)
 	m.updCursor = 0
 	m.loadUpdates = true
 	return tea.Batch(m.ensureSpin(), updatesCmd(mgr, m.nextUpdSeq(key)))
@@ -1011,6 +1046,12 @@ func (m *model) managerChanged() tea.Cmd {
 		m.filter = ""
 		m.input.SetValue("")
 	}
+	m.updFilter = ""
+	m.clearMarks()
+	if m.preview != previewNone { // it belongs to the previous manager
+		m.endPreview()
+		m.confirm = confirmNone
+	}
 	if !m.running {
 		m.setDetails("Details", "")
 	}
@@ -1018,7 +1059,7 @@ func (m *model) managerChanged() tea.Cmd {
 	if !ok {
 		m.packages = nil
 		m.filtered = nil
-		m.updates = nil
+		m.setUpdates(nil)
 		m.loadPkgs = false
 		m.loadUpdates = false
 		if !m.running {
@@ -1034,7 +1075,7 @@ func (m *model) managerChanged() tea.Cmd {
 		pkgs = tea.Batch(pkgs, m.packageChanged())
 	}
 	updates := m.startUpdates(false)
-	sec := m.securityScan(mgr, m.updates)
+	sec := m.securityScan(mgr, m.allUpdates)
 	return tea.Batch(pkgs, updates, sec)
 }
 
@@ -1042,8 +1083,8 @@ func (m *model) managerChanged() tea.Cmd {
 // mutation is running the Details panel keeps the live output.
 func (m *model) packageChanged() tea.Cmd {
 	pkg, ok := m.currentPackage()
-	if !ok {
-		return nil
+	if !ok || (m.confirm != confirmNone && (len(m.confirmNames) > 0 || m.preview != previewNone)) {
+		return nil // Details shows what is being confirmed
 	}
 	if m.running {
 		m.status = "running…"
