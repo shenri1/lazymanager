@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -83,5 +84,32 @@ command = ["true"]
 		if !strings.Contains(joined, want) {
 			t.Errorf("warnings missing %q:\n%s", want, joined)
 		}
+	}
+}
+
+func TestExpandCustomCommand(t *testing.T) {
+	values := map[string]string{"Package": "a; rm -rf ~", "Version": "1.0"}
+
+	cc := CustomCommand{Command: []string{"open", "https://x/{{.Package}}", "{{ .Version }}"}}
+	argv, env, err := cc.Expand(values)
+	if want := []string{"open", "https://x/a; rm -rf ~", "1.0"}; err != nil || !slices.Equal(argv, want) || env != nil {
+		t.Errorf("argv = %q, env = %q, err = %v", argv, env, err)
+	}
+
+	cc = CustomCommand{Shell: true, Command: []string{"echo {{.Package}} {{.Package}} | cat"}}
+	argv, env, err = cc.Expand(values)
+	wantArgv := []string{"sh", "-c", "echo ${LAZYMANAGER_PACKAGE} ${LAZYMANAGER_PACKAGE} | cat"}
+	wantEnv := []string{"LAZYMANAGER_PACKAGE=a; rm -rf ~"}
+	if err != nil || !slices.Equal(argv, wantArgv) || !slices.Equal(env, wantEnv) {
+		t.Errorf("argv = %q, env = %q, err = %v", argv, env, err)
+	}
+
+	cc = CustomCommand{Command: []string{"echo", "{{.NewVersion}}"}}
+	if _, _, err := cc.Expand(values); err == nil {
+		t.Error("a missing value must be an error")
+	}
+	cc = CustomCommand{Command: []string{"echo", "{{.Package}}"}}
+	if _, _, err := cc.Expand(map[string]string{"Package": "--force"}); err == nil {
+		t.Error("a value must not become an option")
 	}
 }

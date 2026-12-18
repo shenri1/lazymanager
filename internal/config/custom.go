@@ -121,6 +121,45 @@ func commandProblem(cc CustomCommand, allowed []string) string {
 	return ""
 }
 
+// Expand fills the placeholders with values and returns the argv to run. Each
+// value stays inside one argument. A shell command receives the values as
+// environment variables instead, so that they are never parsed as shell code.
+func (cc CustomCommand) Expand(values map[string]string) (argv, env []string, err error) {
+	expand := func(arg string) string {
+		return placeholder.ReplaceAllStringFunc(arg, func(match string) string {
+			name := placeholder.FindStringSubmatch(match)[1]
+			value := values[name]
+			if value == "" {
+				err = fmt.Errorf("%s has no value for the current selection", match)
+				return ""
+			}
+			if !cc.Shell {
+				return value
+			}
+			variable := "LAZYMANAGER_" + strings.ToUpper(name)
+			if pair := variable + "=" + value; !slices.Contains(env, pair) {
+				env = append(env, pair)
+			}
+			return "${" + variable + "}"
+		})
+	}
+	for _, arg := range cc.Command {
+		out := expand(arg)
+		// Package names come from command output: one must not become an option.
+		if !cc.Shell && strings.HasPrefix(arg, "{{") && strings.HasPrefix(out, "-") {
+			return nil, nil, fmt.Errorf("refusing argument starting with '-': %q", out)
+		}
+		argv = append(argv, out)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if cc.Shell {
+		argv = []string{"sh", "-c", strings.Join(argv, " ")}
+	}
+	return argv, env, nil
+}
+
 // overlapping returns the 1-based position of a command that would answer the
 // same key press as cc, or 0.
 func overlapping(list []CustomCommand, cc CustomCommand) int {

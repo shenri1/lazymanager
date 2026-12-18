@@ -622,6 +622,11 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 
+	// Built-in keys cannot be rebound here: the config drops such entries.
+	if cc, ok := m.customFor(key); ok {
+		return m, m.startCustom(cc)
+	}
+
 	a := m.keys.action(key)
 	if key == "esc" && a == actNone {
 		filter := m.filter
@@ -969,7 +974,7 @@ func (m model) handleSudoKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 	kind := m.confirm
-	if kind == confirmCleanup || len(m.confirmNames) > 0 || m.preview != previewNone {
+	if kind == confirmCleanup || kind == confirmCustom || len(m.confirmNames) > 0 || m.preview != previewNone {
 		// The preview or package list can be longer than the panel.
 		switch m.keys.action(key) {
 		case actUp:
@@ -994,6 +999,7 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 			m.confirmChanged = nil
 			m.confirmCleanup = nil
 			m.confirmNames = nil
+			m.custom = nil
 			m.endPreview()
 			m.status = "cancelled"
 		}
@@ -1017,6 +1023,14 @@ func (m model) handleConfirm(key string) (tea.Model, tea.Cmd) {
 		m.statusErr = false
 		m.statusWarn = false
 		return m, m.managerChanged()
+	}
+	if kind == confirmCustom {
+		run := m.custom
+		m.custom = nil
+		if run == nil {
+			return m, nil
+		}
+		return m, m.runCustom(*run)
 	}
 	if kind == confirmCleanup {
 		steps := m.confirmCleanup

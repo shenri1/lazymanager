@@ -58,6 +58,7 @@ const (
 	confirmInstall
 	confirmTrust
 	confirmUndo
+	confirmCustom
 	confirmCleanup
 )
 
@@ -112,6 +113,8 @@ type model struct {
 	previewSeq     int
 	previewHead    string
 	pendingPreview *exec.Cmd // waiting for sudo credentials
+
+	custom *customRun // custom command waiting for confirmation
 
 	// Managers whose last update listing failed; distinct from "still pending".
 	updatesFailed map[string]string // manager -> first line of the error
@@ -1050,6 +1053,9 @@ func (m *model) managerChanged() tea.Cmd {
 		m.endPreview()
 		m.confirm = confirmNone
 	}
+	if m.confirm == confirmCustom {
+		m.custom, m.confirm = nil, confirmNone
+	}
 	if !m.running {
 		m.setDetails("Details", "")
 	}
@@ -1081,7 +1087,7 @@ func (m *model) managerChanged() tea.Cmd {
 // mutation is running the Details panel keeps the live output.
 func (m *model) packageChanged() tea.Cmd {
 	pkg, ok := m.currentPackage()
-	if !ok || (m.confirm != confirmNone && (len(m.confirmNames) > 0 || m.preview != previewNone)) {
+	if !ok || (m.confirm != confirmNone && (len(m.confirmNames) > 0 || m.preview != previewNone || m.confirm == confirmCustom)) {
 		return nil // Details shows what is being confirmed
 	}
 	if m.running {

@@ -90,6 +90,14 @@ type step struct {
 	cmd      *exec.Cmd
 	snapshot bool // save the project state before running
 	pipCheck bool // run "pip check" after a successful pip mutation
+	line     string // shown instead of the command line when set
+}
+
+func (s step) commandLine() string {
+	if s.line != "" {
+		return s.line
+	}
+	return commandLine(s.cmd)
 }
 
 type sudoCachedMsg struct {
@@ -205,7 +213,7 @@ func (m *model) beginRun(label string, steps []step) tea.Cmd {
 		if len(steps) > 1 {
 			m.runLines = append(m.runLines, "── "+s.mgr.Name+" ──")
 		}
-		m.runLines = append(m.runLines, m.styles.dim.Render("$ "+commandLine(s.cmd)))
+		m.runLines = append(m.runLines, m.styles.dim.Render("$ "+s.commandLine()))
 	}
 	m.renderRun()
 
@@ -231,7 +239,7 @@ func (m *model) beginRun(label string, steps []step) tea.Cmd {
 			entry := history.Entry{
 				Time:     started,
 				Manager:  s.mgr.Name,
-				Command:  commandLine(s.cmd),
+				Command:  s.commandLine(),
 				ExitCode: exitCode(err),
 				Duration: time.Since(started),
 			}
