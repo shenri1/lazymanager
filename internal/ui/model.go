@@ -306,12 +306,15 @@ func New(cwd string, managers []manager.Manager, opts ...Options) model {
 	sudoIn.CharLimit = 256
 	sudoIn.Width = 42
 
+	keys := newKeymap(o.Config.Keybinding)
+	keys.custom = o.Config.CustomCommands
+
 	system, project := splitManagers(managers)
 	start := strings.ToLower(strings.TrimSpace(o.StartTab))
 	m := model{
 		cfg:             o.Config,
 		styles:          newStyles(o.Theme, o.Config.GUI.SelectionStyle, o.Config.GUI.NerdFonts, o.NoColor, o.Config.Theme.PaintBackground),
-		keys:            newKeymap(o.Config.Keybinding),
+		keys:            keys,
 		cwd:             cwd,
 		systemManagers:  system,
 		projectManagers: project,

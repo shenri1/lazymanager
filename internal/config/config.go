@@ -442,4 +442,15 @@ enabled = true
 # Mark updates published less than N days ago with a ⏳ and sort them last.
 # 0 disables the marker.
 min_release_age_days = 0
+
+# Your own commands, bound to a key in one panel. Built-in keys cannot be reused.
+# [[custom_commands]]
+# key = "ctrl+o"
+# context = "packages"          # managers | packages | updates
+# managers = ["npm", "pnpm"]    # empty = all
+# description = "Open on npmjs.com"
+# command = ["xdg-open", "https://www.npmjs.com/package/{{.Package}}"]
+# confirm = false
+# output = "details"            # details | none
+# shell = false                 # true: run with sh -c, always confirmed
 `

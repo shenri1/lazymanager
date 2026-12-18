@@ -82,6 +82,7 @@ var actionByName = map[string]action{
 type keymap struct {
 	byKey    map[string]action
 	byAction map[action][]string
+	custom   []config.CustomCommand // listed in the help
 }
 
 func newKeymap(bindings map[string]config.KeyList) keymap {
@@ -207,5 +208,20 @@ func helpText(k keymap) string {
 	}
 	b.WriteString("\n  mouse              click to focus/select/tab, wheel to move/scroll\n")
 	b.WriteString("  esc                cancel prompt / clear range, filter, then marks")
+	if len(k.custom) > 0 {
+		b.WriteString("\n\ncustom commands")
+	}
+	for _, cc := range k.custom {
+		desc := cc.Description
+		if desc == "" {
+			desc = strings.Join(cc.Command, " ")
+		}
+		where := cc.Context
+		if len(cc.Managers) > 0 {
+			where += ": " + strings.Join(cc.Managers, ", ")
+		}
+		desc = strings.ReplaceAll(desc+" ("+where+")", "\n", " ")
+		b.WriteString("\n  " + padRight(cc.Key, 18) + desc)
+	}
 	return b.String()
 }

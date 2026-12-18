@@ -70,3 +70,20 @@ func TestCustomCommandOutput(t *testing.T) {
 		t.Fatalf("running = %v, lines = %q", m.running, m.runLines)
 	}
 }
+
+func TestCustomCommandsInHelp(t *testing.T) {
+	cfg := config.Default()
+	cfg.CustomCommands = []config.CustomCommand{
+		{Key: "ctrl+o", Context: "packages", Managers: []string{"npm", "pnpm"}, Description: "Open on npmjs.com", Command: []string{"xdg-open"}},
+		{Key: "ctrl+n", Context: "managers", Command: []string{"npm", "audit"}},
+	}
+	help := helpText(New("/tmp", nil, Options{Config: cfg}).keys)
+	for _, want := range []string{"custom commands", "Open on npmjs.com (packages: npm, pnpm)", "npm audit (managers)"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help missing %q:\n%s", want, help)
+		}
+	}
+	if strings.Contains(helpText(New("/tmp", nil).keys), "custom commands") {
+		t.Error("no custom commands, no section")
+	}
+}
