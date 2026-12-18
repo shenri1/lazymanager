@@ -22,6 +22,7 @@ func ParseList(out string) []Package {
 		}
 		if strings.HasPrefix(line, "Listing") ||
 			strings.HasPrefix(line, "Installed") ||
+			strings.HasPrefix(line, "No gems") || // bundle, empty Gemfile
 			strings.HasPrefix(line, "#") {
 			continue
 		}

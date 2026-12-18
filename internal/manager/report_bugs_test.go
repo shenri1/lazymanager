@@ -12,3 +12,9 @@ func TestParseListASCIITree(t *testing.T) {
 		t.Errorf("got %#v", got)
 	}
 }
+
+func TestParseListEmptyGemfile(t *testing.T) {
+	if got := ParseList("No gems in the Gemfile\n"); len(got) != 0 {
+		t.Errorf("got %#v", got)
+	}
+}
