@@ -40,6 +40,7 @@ func main() {
 	themeName := flag.String("theme", "", "theme name (overrides config.toml)")
 	listThemes := flag.Bool("list-themes", false, "list available themes and exit")
 	printConfig := flag.Bool("print-config", false, "print the default configuration and exit")
+	validate := flag.Bool("validate", false, "check config.toml for errors and exit")
 	flag.Parse()
 
 	if *showVersion {
@@ -55,23 +56,10 @@ func main() {
 		return
 	}
 
-	cfg, warnings := config.Load()
-
-	name := strings.TrimSpace(cfg.Theme.Name)
-	if *themeName != "" {
-		name = strings.TrimSpace(*themeName)
-	}
-	active, terr := theme.Resolve(name, config.ThemesDir())
-	if terr != nil {
-		warnings = append(warnings, fmt.Sprintf("theme: %v; using %s", terr, config.DefaultTheme))
-		active = theme.Default()
-	}
-	if len(cfg.Theme.Colors) > 0 {
-		var errs []error
-		active, errs = active.WithOverrides(cfg.Theme.Colors)
-		for _, e := range errs {
-			warnings = append(warnings, "theme: "+e.Error())
-		}
+	cfg, active, warnings := loadSettings(*themeName)
+	if *validate {
+		printValidation(warnings)
+		return
 	}
 	noColor := os.Getenv("NO_COLOR") != ""
 
@@ -129,6 +117,39 @@ func main() {
 	if _, err := program.Run(); err != nil {
 		fail(err)
 	}
+}
+
+// loadSettings reads config.toml and its theme. themeFlag overrides theme.name.
+func loadSettings(themeFlag string) (config.Config, theme.Theme, []string) {
+	cfg, warnings := config.Load()
+
+	name := strings.TrimSpace(cfg.Theme.Name)
+	if themeFlag != "" {
+		name = strings.TrimSpace(themeFlag)
+	}
+	active, terr := theme.Resolve(name, config.ThemesDir())
+	if terr != nil {
+		warnings = append(warnings, fmt.Sprintf("theme: %v; using %s", terr, config.DefaultTheme))
+		active = theme.Default()
+	}
+	if len(cfg.Theme.Colors) > 0 {
+		var errs []error
+		active, errs = active.WithOverrides(cfg.Theme.Colors)
+		for _, e := range errs {
+			warnings = append(warnings, "theme: "+e.Error())
+		}
+	}
+	return cfg, active, warnings
+}
+
+func printValidation(warnings []string) {
+	path := config.Path()
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) && len(warnings) == 0 {
+		fmt.Println("No config file at " + path + "; using defaults.")
+		return
+	}
+	fmt.Println(config.Report(path, data, warnings))
 }
 
 func printThemes() {

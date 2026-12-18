@@ -37,6 +37,7 @@ lazymanager --no-project  # Only system managers
 lazymanager --theme ayu-light  # Overrides the configured theme
 lazymanager --list-themes
 lazymanager --print-config     # Prints the default config.toml
+lazymanager --validate         # Checks config.toml and shows the lines with errors
 lazymanager --version
 ```
 
@@ -86,7 +87,7 @@ Every command that lazymanager runs to change something is also appended to `~/.
 
 ## Configuration
 
-The file is `config.toml` in `$XDG_CONFIG_HOME/lazymanager` when `XDG_CONFIG_HOME` is set, otherwise in the user config directory (`~/.config/lazymanager` on Linux). It is optional, and an invalid value falls back to its default with a warning in the status bar.
+The file is `config.toml` in `$XDG_CONFIG_HOME/lazymanager` when `XDG_CONFIG_HOME` is set, otherwise in the user config directory (`~/.config/lazymanager` on Linux). It is optional, and an invalid value falls back to its default with a warning in the status bar. After editing it, run `lazymanager --validate`.
 
 ```sh
 lazymanager --print-config  # Every option with its default and a comment
