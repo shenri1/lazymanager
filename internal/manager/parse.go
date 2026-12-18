@@ -10,7 +10,8 @@ func ParseList(out string) []Package {
 	first := true
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
-		line = strings.TrimLeft(line, "├└─│`+ ")
+		line = strings.TrimLeft(line, "├└─│|`+ ")
+		line = strings.TrimPrefix(line, "-- ") // ASCII tree, used without a UTF-8 locale
 		if line == "" {
 			continue
 		}
