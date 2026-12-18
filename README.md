@@ -1,6 +1,6 @@
 # lazymanager
 
-A TUI package manager inspired by lazygit and lazydocker. It brings together system package managers (Linux, *BSD, and Homebrew on macOS) and, when running inside a repository, the project's package manager as well.
+A TUI package manager inspired by lazygit and lazydocker. It brings together system package managers (Linux, *BSD, and Homebrew on macOS) and, when running inside a project, the project's package managers as well.
 
 ## Installation
 
@@ -34,6 +34,9 @@ lazymanager -C ~/proj  # Inspects another directory
 lazymanager --system   # Starts on the System tab
 lazymanager --project  # Starts on the Project tab
 lazymanager --no-project  # Only system managers
+lazymanager --theme ayu-light  # Overrides the configured theme
+lazymanager --list-themes
+lazymanager --print-config     # Prints the default config.toml
 lazymanager --version
 ```
 
@@ -64,19 +67,38 @@ Project commands are only run after the directory is trusted. Selecting an untru
 | `v` | Starts or ends a range of marks |
 | `ctrl+a` | Marks or unmarks all visible packages |
 | `d` | Removes the selected or marked packages with one command (confirmation required) |
-| `u` | Upgrades the selected or marked packages with one command (confirmation required) |
+| `u` | Upgrades the selected or marked packages with one command (confirmation required; `apt` and `dnf` simulate marked packages first) |
 | `U` | Upgrades all packages (confirmation required; `apt` and `dnf` show a simulation first) |
 | `A` | Upgrades everything: all system managers with pending updates |
 | `c` | Cleans orphan packages and cache of `apt`, `dnf`, `pacman` or `brew` (preview and confirmation) |
 | `z` | Undoes the last project operation (confirmation required) |
 | `r` | Reloads packages and updates for the current manager |
 | `enter` | Loads package or update details |
+| `@` / `5` | Shows the commands run in this session |
 | `?` | Shows help |
 | `q` / `ctrl+c` | Exits |
 
 Commands that modify the system run inside the TUI, with live output displayed in the **Details** panel. When `sudo` requires a password, a masked input modal prompts for it. The password is sent only to `sudo -S -v` through stdin (never as a command-line argument). Subsequent commands run with `sudo -n`.
 
 This relies on the sudo credential cache (`timestamp_timeout` greater than zero, which is the default).
+
+Every command that lazymanager runs to change something is also appended to `~/.local/state/lazymanager/history.log` (or under `$XDG_STATE_HOME`), readable only by you.
+
+## Configuration
+
+The file is `config.toml` in `$XDG_CONFIG_HOME/lazymanager` when `XDG_CONFIG_HOME` is set, otherwise in the user config directory (`~/.config/lazymanager` on Linux). It is optional, and an invalid value falls back to its default with a warning in the status bar.
+
+```sh
+lazymanager --print-config  # Every option with its default and a comment
+```
+
+- `[theme]`: `ayu-dark` (default), `ayu-mirage`, `ayu-light`, `terminal` or a user theme. `[theme.colors]` overrides single colors.
+- `[gui]`: Nerd Font glyphs and selection style.
+- `[keybinding]`: one key or a list per action.
+- `[managers]`: hidden managers, the pending-update warning threshold and the initial tab.
+- `[security]`: see [Security Checks](#security-checks).
+
+User themes are TOML files in the `themes` subdirectory. `extends` starts from another theme, and `[colors]` accepts `#RRGGBB`, ANSI indexes `0`-`15` or an empty string to keep the terminal color.
 
 ## Search
 
@@ -90,11 +112,11 @@ The search screen filters while you type (from two characters, after a 250 ms de
 
 The four panels are arranged as follows: **Managers**, **Packages**, and **Updates** in the left column, and **Details** in the right column.
 
-Updates are loaded in the background whenever you switch managers and cached by manager name, making it instantaneous to return to a previously visited manager.
+Updates are loaded in the background whenever you switch managers and cached per manager and directory, making it instantaneous to return to a previously visited manager.
 
 The panel title displays `Updates (N) — <manager> (<dir>)`, so the target project is always visible; Packages uses the same context. When a manager does not support listing updates, the panel displays `updates not supported for <name>`. When there are no pending updates, a small green "all good" indicator is shown.
 
-Starting at 30 pending updates (`manyUpdates`), the title displays a yellow `⚠` warning, and the status bar shows an alert such as:
+Starting at 30 pending updates (`managers.many_updates_threshold`), the title displays a yellow `⚠` warning, and the status bar shows an alert such as:
 
 ```text
 dnf: 120 updates pending — press U to upgrade all
@@ -103,7 +125,7 @@ dnf: 120 updates pending — press U to upgrade all
 In the Updates panel:
 - `enter` displays package information in Details.
 - `u` upgrades the selected item.
-- `U` upgrades everything.
+- `U` upgrades all packages of the selected manager.
 
 All upgrade operations require confirmation.
 
@@ -176,29 +198,27 @@ When a `pnpm`, `yarn`, or `bun` lockfile is detected, `npm` is not offered.
 
 ## Project Structure
 
-```text
-.
-├── main.go
-├── internal
-│   ├── manager
-│   │   ├── manager.go
-│   │   ├── rollback.go
-│   │   ├── scan.go
-│   │   ├── table.go
-│   │   ├── parse.go
-│   │   └── manager_test.go
-│   ├── security
-│   │   ├── security.go
-│   │   ├── lockfile.go
-│   │   └── release.go
-│   └── ui
-│       ├── model.go
-│       ├── update.go
-│       ├── mouse.go
-│       ├── view.go
-│       ├── run.go
-│       ├── undo.go
-│       └── ui_test.go
-├── go.mod
-└── go.sum
+| Path | Content |
+| --- | --- |
+| `main.go` | Flags, configuration loading and program start |
+| `internal/ui` | The Bubble Tea model: state, update loop, views and command execution |
+| `internal/manager` | Supported managers (`table.go`), detection, output parsing, registry search, cleanup and rollback |
+| `internal/security` | OSV.dev queries, lockfile reading and release dates |
+| `internal/config` | `config.toml` |
+| `internal/theme` | Built-in and user themes |
+| `internal/history` | The command history file |
+
+## Contributing
+
+You need the Go version in `go.mod` or newer. CI runs these checks on every pull request:
+
+```sh
+test -z "$(gofmt -l .)"
+go vet ./...
+go test -race ./...
+golangci-lint run
 ```
+
+A package manager is one entry in `internal/manager/table.go`. Add code elsewhere only when its output or behavior does not fit the existing fields, and test parsers against sample output.
+
+Comment what the code cannot say: why it does something, a constraint of an external tool or a safety rule. Do not restate names or signatures.

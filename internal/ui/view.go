@@ -172,7 +172,6 @@ func (m model) tabsTitle() string {
 	return title + m.styles.dim.Render(" │ ") + style(project, m.mgrTab == tabProject)
 }
 
-// tabAt maps a click on the Managers panel title to a tab name.
 func (m model) tabAt(x, y int) (managerTab, bool) {
 	if m.width <= 0 || m.height <= 0 || m.tooSmall() || y != 1 {
 		return tabSystem, false
@@ -624,7 +623,6 @@ func (m model) statusBar() string {
 	return m.styles.status.Render(fit(hints, m.width))
 }
 
-// confirmTarget names what a remove or upgrade confirmation applies to.
 func (m model) confirmTarget() string {
 	if n := len(m.confirmNames); n > 0 {
 		return fmt.Sprintf("%d packages", n)

@@ -8,13 +8,11 @@ import (
 	"strings"
 )
 
-// CleanupPlan is the preview of a cleanup and the commands that carry it out.
 type CleanupPlan struct {
 	Preview string
 	Cmds    []*exec.Cmd // empty: nothing to clean
 }
 
-// CanClean reports whether a cleanup with preview exists for the manager.
 func (m Manager) CanClean() bool {
 	switch m.Name {
 	case "apt", "dnf", "pacman", "brew":

@@ -17,8 +17,6 @@ type Entry struct {
 	Duration time.Duration
 }
 
-// Path returns $XDG_STATE_HOME/lazymanager/history.log, or
-// ~/.local/state/lazymanager/history.log when XDG_STATE_HOME is unset.
 func Path() string {
 	if xdg := os.Getenv("XDG_STATE_HOME"); xdg != "" {
 		return filepath.Join(xdg, "lazymanager", "history.log")
@@ -30,8 +28,6 @@ func Path() string {
 	return filepath.Join(home, ".local", "state", "lazymanager", "history.log")
 }
 
-// Append adds e to the history file, creating the directory and file when
-// needed. The file is private to the user (0600).
 func Append(e Entry) error {
 	path := Path()
 	if path == "" {

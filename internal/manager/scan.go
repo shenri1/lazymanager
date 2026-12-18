@@ -57,7 +57,7 @@ type ScanResult struct {
 	Err       error
 }
 
-// ignoredScanDirs is the fixed ignore list used outside git repositories.
+// ignoredScanDirs are skipped in every scan, with or without git.
 var ignoredScanDirs = map[string]bool{
 	".git":             true,
 	".hg":              true,

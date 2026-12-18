@@ -14,7 +14,6 @@ import (
 	"unicode"
 )
 
-// Registry keys shown by the search UI.
 const (
 	RegistryNPM       = "npm"
 	RegistryCrates    = "crates.io"
@@ -38,7 +37,6 @@ const (
 
 var errRegistryNotFound = errors.New("not found")
 
-// SearchResult is one package returned by a registry.
 type SearchResult struct {
 	Name        string
 	Version     string
@@ -46,7 +44,6 @@ type SearchResult struct {
 	Downloads   int64
 }
 
-// Registry searches one language package registry.
 type Registry interface {
 	Search(ctx context.Context, query string) ([]SearchResult, error)
 }
@@ -57,7 +54,6 @@ func RegistryNames() []string {
 	return []string{RegistryNPM, RegistryCrates, RegistryPackagist, RegistryRubyGems, RegistryPyPI, RegistryGo}
 }
 
-// RegistryByName returns the registry with the given display name.
 func RegistryByName(name string) (Registry, bool) {
 	switch name {
 	case RegistryNPM:
@@ -180,8 +176,6 @@ func GlobalInstallCommands(registry string, names ...string) ([]*exec.Cmd, bool)
 	return nil, false
 }
 
-// GlobalInstallHint names the binaries that can install a registry's packages
-// globally.
 func GlobalInstallHint(registry string) string {
 	switch registry {
 	case RegistryNPM:

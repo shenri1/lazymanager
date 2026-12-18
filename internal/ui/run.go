@@ -13,10 +13,8 @@ import (
 	"github.com/shenri1/lazymanager/internal/manager"
 )
 
-// maxRunLines caps the live output kept for a running mutation.
 const maxRunLines = 2000
 
-// maxCommandLog caps the in-memory session history shown by the Command Log.
 const maxCommandLog = 500
 
 // runIdleTimeout is how long a command may print nothing before Details warns
@@ -58,7 +56,6 @@ type runBatchMsg []runMsg
 
 const runFrame = time.Second / 60
 
-// applyRun adds a batch of segments to the live output and redraws once.
 func (m model) applyRun(batch runBatchMsg) (tea.Model, tea.Cmd) {
 	if !m.running {
 		return m, nil
@@ -103,8 +100,8 @@ type sudoAuthMsg struct {
 	err error
 }
 
-// startMutation is the single entry point for install, remove, upgrade and
-// upgrade-all. It refuses to start while another mutation is in flight and
+// startMutation is the single entry point for every command that changes the
+// system or a project. It refuses to start while another one is in flight and
 // checks sudo credentials before opening the password modal.
 func (m *model) startMutation(label string, steps []step) tea.Cmd {
 	return m.startMutationMode(label, steps, true)

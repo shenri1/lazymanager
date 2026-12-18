@@ -896,7 +896,6 @@ func (m model) currentUpdate() (manager.Package, bool) {
 	return m.updates[m.updCursor], true
 }
 
-// allPackages is the Packages list before filtering.
 func (m model) allPackages() []manager.Package {
 	base := m.packages
 	if mgr, ok := m.currentManager(); ok {
@@ -918,7 +917,6 @@ func (m *model) applyFilter() {
 	}
 }
 
-// setUpdates replaces the pending updates of the current manager.
 func (m *model) setUpdates(pkgs []manager.Package) {
 	m.allUpdates = pkgs
 	m.applyUpdateFilter()
@@ -1132,7 +1130,6 @@ func (m *model) infoIfChanged(old string) tea.Cmd {
 	return m.packageChanged()
 }
 
-// firstLine returns the first non-empty line of s, or "error" when there is none.
 func firstLine(s string) string {
 	for _, l := range strings.Split(s, "\n") {
 		if l = strings.TrimSpace(l); l != "" {

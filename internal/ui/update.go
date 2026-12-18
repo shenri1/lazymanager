@@ -1276,7 +1276,6 @@ func (m model) jump(dir int) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// pageSize is the number of rows a pgup/pgdown moves in the focused panel.
 func (m model) pageSize() int {
 	l := m.layout()
 	switch m.focus {

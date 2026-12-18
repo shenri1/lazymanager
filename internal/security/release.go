@@ -219,7 +219,6 @@ func sameVersion(a, b string) bool {
 	return a == b
 }
 
-// escapePath escapes a package name while keeping its slashes as separators.
 func escapePath(name string) string {
 	parts := strings.Split(name, "/")
 	for i, part := range parts {
