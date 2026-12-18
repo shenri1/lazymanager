@@ -751,7 +751,7 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.prompt = promptInstall
-		m.input.SetValue(m.searchQuery)
+		m.input.SetValue("")
 		m.input.Placeholder = "package name"
 		m.input.CursorEnd()
 		return m, m.input.Focus()
