@@ -91,6 +91,7 @@ type step struct {
 	snapshot bool   // save the project state before running
 	pipCheck bool   // run "pip check" after a successful pip mutation
 	line     string // shown instead of the command line when set
+	discard  bool   // drop the rollback snapshot if the whole run succeeds
 }
 
 func (s step) commandLine() string {
@@ -118,6 +119,9 @@ func (m *model) startMutation(label string, steps []step) tea.Cmd {
 // startUndo runs an undo plan without taking a new snapshot, which would
 // replace the state being restored.
 func (m *model) startUndo(label string, steps []step) tea.Cmd {
+	if len(steps) > 0 {
+		steps[len(steps)-1].discard = true
+	}
 	return m.startMutationMode(label, steps, false)
 }
 
@@ -264,6 +268,11 @@ func (m *model) beginRun(label string, steps []step) tea.Cmd {
 					if cerr := streamStep(check, ch); cerr != nil {
 						ch <- runMsg{text: "warning: pip check reports dependency conflicts (see above)"}
 					}
+				}
+			}
+			if s.discard && firstErr == nil {
+				if derr := manager.DiscardSnapshot(s.mgr.Dir); derr != nil {
+					ch <- runMsg{text: "rollback: could not discard the snapshot: " + derr.Error()}
 				}
 			}
 			ch <- runMsg{command: &entry}

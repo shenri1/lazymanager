@@ -1,6 +1,7 @@
 package manager
 
 import (
+	"os"
 	"slices"
 	"testing"
 )
@@ -40,5 +41,32 @@ func TestUpgradeReachesListedVersion(t *testing.T) {
 	}
 	if !slices.Equal(npm.UpgradeAllArgv(nil), npm.UpgradeAll) {
 		t.Errorf("nothing pending: %q", npm.UpgradeAllArgv(nil))
+	}
+}
+
+func TestDiscardSnapshot(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("HOME", cache)
+	t.Setenv("LocalAppData", cache)
+	project := t.TempDir()
+	dir, err := rollbackDir(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeSnapshot(dir, &Snapshot{Dir: project, Manager: "npm"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := DiscardSnapshot(project); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := LoadSnapshot(project); ok {
+		t.Error("the snapshot is still there")
+	}
+	if err := DiscardSnapshot(project); err != nil {
+		t.Errorf("discarding twice: %v", err)
 	}
 }
