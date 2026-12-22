@@ -1,4 +1,9 @@
-# lazymanager
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo.svg" alt="lazymanager" height="120">
+  </picture>
+</h1>
 
 A TUI package manager inspired by lazygit and lazydocker. It brings together system package managers (Linux, *BSD, and Homebrew on macOS) and, when running inside a project, the project's package managers as well.
 
