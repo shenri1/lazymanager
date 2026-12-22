@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="44 22 474 474" role="img">
+<title>lazymanager</title>
+<path fill="#F6D68C" stroke="#F6D68C" stroke-width="20" stroke-linejoin="round" d="M150 158h212l44 62H106z"/>
+<rect x="96" y="216" width="320" height="212" rx="26" fill="#E6B450"/>
+<path fill="#59C2FF" d="M226 148h60l8 68v48l-12.700-13-12.700 13-12.600-13-12.700 13-12.600-13-12.700 13v-48z"/>
+<path fill="none" stroke="#0B0E14" stroke-width="15" stroke-linecap="round" d="M142 296q30 27 60 0M310 296q30 27 60 0"/>
+<ellipse cx="256" cy="327" rx="12" ry="14" fill="#0B0E14"/>
+<path fill="#59C2FF" stroke="#59C2FF" stroke-width="8" stroke-linejoin="round" d="M236 364h40l-9 24 21 70-32 30-32-30 21-70z"/>
+<path fill="none" stroke="#0B0E14" stroke-opacity=".35" stroke-width="6" stroke-linecap="round" d="M246 389h20"/>
+<path d="M372 72h42l-42 42h42" fill="none" stroke="#59C2FF" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M438 28h26l-26 26h26" fill="none" stroke="#59C2FF" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
